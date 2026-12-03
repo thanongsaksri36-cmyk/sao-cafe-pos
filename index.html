@@ -5130,9 +5130,14 @@ const PAY = (()=>{
   }
   function kitchenSlip(orderId){ const o=STORE.find('orders',orderId)||_lastOrd; if(o) KDS.serveSlip(o,true); }
   // ⭐ v12.53 ใบกำกับภาษีเต็มรูป — เก็บข้อมูลผู้ซื้อไว้ในบิล (พิมพ์ซ้ำ/สำเนาได้ · ลูกค้าประจำเลือกจากรายชื่อเดิม)
+  // ⭐ v12.57 ข้อมูลผู้ขายตามสาขาของบิล (HQ เปิดดูใบของสาขาอื่นจากรายงาน -> ต้องเป็นบริษัท/ที่อยู่ของสาขานั้น)
+  function sellerOf(o){ const m=STORE.binfo(); const cur=(STORE.curBranch()||{}).id;
+    const b=o&&o.branchId&&o.branchId!==cur&&(STORE.get().branches||[]).find(x=>x.id===o.branchId);
+    if(b&&b.taxId){ m.legalName=b.legalName||''; m.taxId=b.taxId; m.taxBranch=b.taxBranch||''; m.address=b.address||''; m.branchName=b.name||m.branchName; }
+    return m; }
   function fullTaxInvoice(orderId){
     const o=STORE.find('orders',orderId); if(!o) return;
-    const m=STORE.binfo();
+    const m=sellerOf(o);
     if(!m.taxId||!m.legalName){ UI.toast('ยังไม่ได้บันทึกข้อมูลบริษัท → ตั้งค่า › ข้อมูลร้าน › 🧾 ข้อมูลผู้ขายบนใบกำกับภาษี แล้วกดบันทึก','err'); return; }
     if(!isPaidOrder(o)){ UI.toast('บิลนี้ยังไม่ได้รับเงิน — ยังออกใบกำกับภาษีไม่ได้','err'); return; }
     const t=(o.taxInv&&typeof o.taxInv==='object'&&o.taxInv.name)?o.taxInv:null;
@@ -5184,8 +5189,9 @@ const PAY = (()=>{
   }
   function taxEdit(id){ const o=STORE.find('orders',id); if(o) taxForm(o,o.taxInv); }
   function taxPrint(copy){ const e=$('#txKind'); if(e) e.textContent=copy?'สำเนา':'ต้นฉบับ'; print(); }
-  function renderFullTax(o,t){
-    const m=STORE.binfo(), B=v=>(Math.round(+v||0)/100).toLocaleString('th-TH',{minimumFractionDigits:2,maximumFractionDigits:2}), vat=+o.vat||0, tot=+o.total||0, pre=tot-vat;
+  // ⭐ v12.57 ตัวเอกสาร (ใช้ทั้งหน้าดูใบเดียว และพิมพ์รวมจากรายงาน)
+  function taxDoc(o,t,kind,live){
+    const m=sellerOf(o), B=v=>(Math.round(+v||0)/100).toLocaleString('th-TH',{minimumFractionDigits:2,maximumFractionDigits:2}), vat=+o.vat||0, tot=+o.total||0, pre=tot-vat;
     const br2=s=>esc(s).replace(/\n/g,'<br>');
     let gross=0;
     const rows=(o.items||[]).map(it=>{ const mt=(it.mods||[]).filter(x=>x.name!=='ปกติ').map(x=>x.name).join(', ');
@@ -5194,16 +5200,12 @@ const PAY = (()=>{
     const d=new Date(o.createdAt||Date.now()), dTxt=d.toLocaleDateString('th-TH',{day:'2-digit',month:'2-digit',year:'numeric'});
     const tr=(l,v,b)=>`<tr${b?' style="font-weight:800;font-size:1.1em"':''}><td>${l}</td><td style="text-align:right">${v}</td></tr>`;
     const th='border-bottom:1px solid #000;padding:3px 0';
-    $('#genModal').className='modal wide';
-    $('#genModal').innerHTML=`<div class="modal-h"><h3>🧾 ใบกำกับภาษีเต็มรูป</h3><button class="x" onclick="UI.close('genOverlay')">×</button></div>
-      <div class="modal-b">
-        ${vat>0?'':`<div style="font-size:13px;background:#fff4e5;border:1px solid #f5c98b;color:#7a4b00;border-radius:8px;padding:8px;margin-bottom:8px">⚠️ บิลนี้ไม่มียอด VAT (ภาษี 0) — ตรวจการตั้งค่า VAT ก่อนให้ลูกค้า</div>`}
-        <div id="rcptPrint" style="background:#fff;color:#000;padding:14px;font-size:12.5px;line-height:1.5">
+    return `<div${live?' id="rcptPrint"':''} style="background:#fff;color:#000;padding:14px;font-size:12.5px;line-height:1.5">
           <div style="text-align:center">
             <div style="font-size:17px;font-weight:800">${esc(m.legalName||m.shopName)}</div>
             ${m.address?`<div>${br2(m.address)}</div>`:''}
             <div>เลขประจำตัวผู้เสียภาษี ${esc(m.taxId||'-')} · ${esc(taxBrTxt(m.taxBranch))}</div>
-            <div style="margin:8px 0 4px;font-size:16px;font-weight:800;border:1.5px solid #000;padding:4px">ใบกำกับภาษี / ใบเสร็จรับเงิน<div id="txKind" style="font-size:13px;font-weight:600">ต้นฉบับ</div></div>
+            <div style="margin:8px 0 4px;font-size:16px;font-weight:800;border:1.5px solid #000;padding:4px">ใบกำกับภาษี / ใบเสร็จรับเงิน<div${live?' id="txKind"':''} style="font-size:13px;font-weight:600">${esc(kind||'ต้นฉบับ')}</div></div>
           </div>
           <table style="width:100%;border-collapse:collapse"><tr><td>เลขที่ <b>${esc(o.receiptNo)}</b></td><td style="text-align:right">วันที่ ${esc(dTxt)}</td></tr><tr><td colspan="2">อ้างอิงบิล ${esc(o.no)}</td></tr></table>
           <div style="margin-top:6px;border-top:1px solid #000;padding-top:6px"><b>ผู้ซื้อ:</b> ${esc(t.name)}<br>${br2(t.addr||'')}${t.taxid?`<br>เลขประจำตัวผู้เสียภาษี ${esc(t.taxid)}${t.br!==''&&t.br!=null?' · '+esc(taxBrTxt(t.br)):''}`:''}</div>
@@ -5219,7 +5221,21 @@ const PAY = (()=>{
           <div style="text-align:center;margin-top:4px">(${bahtText(tot)})</div>
           <div style="margin-top:28px;display:flex;justify-content:space-between;text-align:center"><div>....................<br>ผู้รับเงิน</div><div>....................<br>ผู้รับสินค้า/บริการ</div></div>
           <div style="font-size:11px;margin-top:8px">ออกเอกสาร ${esc(new Date(+t.at||Date.now()).toLocaleString('th-TH'))}${t.by?' · โดย '+esc(t.by):''}</div>
-        </div>
+        </div>`;
+  }
+  // ⭐ v12.57 พิมพ์สำเนาหลายใบรวดเดียว (จากรายงาน) — ใบละหน้า
+  function taxPrintAll(ids){
+    const docs=(ids||[]).map(id=>STORE.find('orders',id)).filter(o=>o&&o.taxInv&&typeof o.taxInv==='object'&&o.taxInv.name).map(o=>taxDoc(o,o.taxInv,'สำเนา',false));
+    if(!docs.length){ UI.toast('ไม่มีใบกำกับภาษีให้พิมพ์','err'); return; }
+    printDocs(docs,true); UI.toast('ส่งพิมพ์สำเนา '+docs.length+' ใบ','ok');
+  }
+  function renderFullTax(o,t){
+    const vat=+o.vat||0;
+    $('#genModal').className='modal wide';
+    $('#genModal').innerHTML=`<div class="modal-h"><h3>🧾 ใบกำกับภาษีเต็มรูป</h3><button class="x" onclick="UI.close('genOverlay')">×</button></div>
+      <div class="modal-b">
+        ${vat>0?'':`<div style="font-size:13px;background:#fff4e5;border:1px solid #f5c98b;color:#7a4b00;border-radius:8px;padding:8px;margin-bottom:8px">⚠️ บิลนี้ไม่มียอด VAT (ภาษี 0) — ตรวจการตั้งค่า VAT ก่อนให้ลูกค้า</div>`}
+        ${taxDoc(o,t,'ต้นฉบับ',true)}
       </div>
       <div class="modal-f"><button class="btn-ghost" onclick="UI.close('genOverlay')">ปิด</button><button class="btn-ghost" onclick="PAY.taxEdit('${esc(o.id)}')">✏️ แก้ข้อมูลผู้ซื้อ</button><button class="btn-ghost" onclick="PAY.taxPrint(1)">🖨️ พิมพ์สำเนา</button><button class="btn-gold" style="flex:1" onclick="PAY.taxPrint(0)">🖨️ พิมพ์ต้นฉบับ</button></div>`;
     UI.open('genOverlay');
@@ -5280,7 +5296,7 @@ const PAY = (()=>{
     if(_kit) docs.push(...KDS.serveSlipDocs(order));   // + ใบครัว (แยกบาร์/ครัวถ้าเปิดไว้)
     setTimeout(()=>printDocs(docs),200);
   }
-  return {mxCalc,tcCalc,open,setMethod,resetBdayAsk,cash,quickCash,complete,print,printDocs,receipt,rcptHtml,qrSvg,promptpayQR,fullTaxInvoice,taxPick,taxBrUI,taxSave,taxPrint,taxEdit,kitchenSlip,autoPrint};
+  return {mxCalc,tcCalc,open,setMethod,resetBdayAsk,cash,quickCash,complete,print,printDocs,receipt,rcptHtml,qrSvg,promptpayQR,fullTaxInvoice,taxPick,taxBrUI,taxSave,taxPrint,taxEdit,taxPrintAll,kitchenSlip,autoPrint};
 })();
 
 /* ============================================================
@@ -7546,7 +7562,7 @@ const REPORT = (()=>{
   let rtype='day';
   const RT=[['day','ยอดขายรวมตามวัน'],['month','ยอดขายรวมตามเดือน'],['bill','ยอดขายตามบิล'],['billd','ยอดขายตามรายละเอียดบิล'],
     ['prod','ยอดขายตามสินค้า'],['prodday','ยอดขายสินค้าตามวัน'],['prodmonth','ยอดขายสินค้าตามเดือน'],['prodhour','ยอดขายตามสินค้ารายชั่วโมง'],
-    ['cat','ยอดขายตามหมวด'],['type','ยอดขายตามช่องทางการขาย'],['pay','ยอดขายตามการชำระเงิน'],['promo','ส่วนลด / โปรโมชั่น'],['mod','ยอดขายตามตัวเลือก'],
+    ['cat','ยอดขายตามหมวด'],['type','ยอดขายตามช่องทางการขาย'],['pay','ยอดขายตามการชำระเงิน'],['promo','ส่วนลด / โปรโมชั่น'],['taxinv','ใบกำกับภาษีเต็มรูปที่ออก'],['mod','ยอดขายตามตัวเลือก'],
     ['hour','ยอดขายรายชั่วโมง'],['shift','ยอดขายตามรอบการขาย (กะ)']];
   const _p2=n=>String(n).padStart(2,'0');
   const tsOf=o=>(isPaidOrder(o)&&o.paidAt)||o.createdAt;
@@ -7611,6 +7627,17 @@ const REPORT = (()=>{
       const rows=Object.entries(m).sort((a,b)=>b[1].v-a[1].v).map(([k,r])=>[k,r.q,bt(r.v),Math.round(r.v/totalSales*1000)/10]);
       return {cols:[['หมวด','t'],['จำนวน','n'],['ยอดขาย','b'],['% ของยอด','p']],rows,total:['รวม',sum(rows,r=>r[1]),bt(totalSales),100]};
     }
+    if(type==='taxinv'){                     // ⭐ v12.57 ใบกำกับภาษีเต็มรูปที่ออกไป (ส่งบัญชี)
+      const L=os.filter(o=>o.taxInv&&typeof o.taxInv==='object'&&o.taxInv.name);
+      const bn=id=>{ const b=(STORE.get().branches||[]).find(x=>x.id===(id||'BR-001')); return b?b.name:(id||''); };
+      const rows=L.map(o=>{ const t=o.taxInv; return [dTh(dKey(tsOf(o))),String(o.receiptNo||''),o.no||'',bn(o.branchId),t.name||'',t.taxid||'-',t.taxid?taxBrTxt(t.br):'',
+        bt((+o.total||0)-(+o.vat||0)),bt(o.vat),bt(o.total),payLabel(o.method),t.by||'',t.at?dTh(dKey(+t.at)):'']; });
+      const pre=sum(L,o=>(+o.total||0)-(+o.vat||0)), vat=sum(L,o=>o.vat), tot=sum(L,o=>o.total);
+      return {cols:[['วันที่ขาย','t'],['เลขที่ใบกำกับ','t'],['อ้างอิงบิล','t'],['สาขา','t'],['ชื่อผู้ซื้อ','t'],['เลขผู้เสียภาษีผู้ซื้อ','t'],['สนญ./สาขา ผู้ซื้อ','t'],
+        ['มูลค่าก่อน VAT','b'],['VAT','b'],['รวมทั้งสิ้น','b'],['ชำระด้วย','t'],['ออกโดย','t'],['วันที่ออกใบ','t']],rows,
+        total:['รวม '+L.length+' ใบ','','','','','','',bt(pre),bt(vat),bt(tot),'','',''],ids:L.map(o=>o.id),
+        note:'ใบเต็มรูป '+L.length+' ใบ จากบิลทั้งหมด '+os.length+' บิล · VAT ทั้งช่วง (ทุกบิล) '+STORE.baht(sum(os,o=>o.vat))+' · กดแถวเพื่อเปิดดู/พิมพ์ซ้ำ'};
+    }
     if(type==='promo'){                      // ⭐ v12.52 ใช้โปร/ส่วนลดไปเท่าไหร่
       const rows=promoAgg(os).map(r=>[r.name,PROMO_KIND[r.kind]||'ส่วนลด',r.bills,r.n,bt(r.disc),bt(r.bills?r.disc/r.bills:0)]);
       const dsum=sum(os,o=>o.discount), gross=sum(os,o=>o.subtotal), nb=os.filter(o=>(+o.discount||0)>0).length;
@@ -7665,13 +7692,16 @@ const REPORT = (()=>{
     return `<h3 style="margin:22px 0 10px;font-size:16px">📑 รายงานแยกประเภท</h3>
       <div class="rx-bar"><select onchange="REPORT.setRType(this.value)">${RT.map(([k,t])=>`<option value="${k}" ${k===rtype?'selected':''}>${t}</option>`).join('')}</select>
         <button class="add-fab" style="background:#1D6F42" onclick="REPORT.exportXlsx(false)">⬇️ Excel (รายงานนี้)</button>
-        <button class="add-fab" style="background:#145A32" onclick="REPORT.exportXlsx(true)">⬇️ Excel ทุกรายงาน</button></div>
+        <button class="add-fab" style="background:#145A32" onclick="REPORT.exportXlsx(true)">⬇️ Excel ทุกรายงาน</button>
+        ${r.ids&&r.ids.length?`<button class="add-fab" style="background:var(--gold)" onclick="REPORT.taxPrintAll()">🖨️ พิมพ์สำเนาทุกใบ (${r.ids.length})</button>`:''}</div>
       <div style="font-size:12.5px;color:var(--muted);margin:6px 0 8px">${esc(name)} · ${esc(periodText())} · ${esc(bfLabel())}${r.note?' · '+esc(r.note):''}</div>
       <div class="rx-wrap"><table class="rx"><thead><tr>${r.cols.map(([h,k])=>`<th style="${k!=='t'?'text-align:right':''}">${esc(h)}</th>`).join('')}</tr></thead>
-      <tbody>${r.rows.slice(0,MAX).map(row=>`<tr>${row.map((v,i)=>td(v,(r.cols[i]||[])[1])).join('')}</tr>`).join('')||`<tr><td colspan="${r.cols.length}"><div class="empty">ไม่มีข้อมูลในช่วงนี้</div></td></tr>`}</tbody>
+      <tbody>${r.rows.slice(0,MAX).map((row,ri)=>`<tr${r.ids&&r.ids[ri]?` style="cursor:pointer" title="เปิดดู / พิมพ์ซ้ำ" onclick="PAY.fullTaxInvoice('${esc(r.ids[ri])}')"`:''}>${row.map((v,i)=>td(v,(r.cols[i]||[])[1])).join('')}</tr>`).join('')||`<tr><td colspan="${r.cols.length}"><div class="empty">ไม่มีข้อมูลในช่วงนี้</div></td></tr>`}</tbody>
       ${r.total&&r.rows.length?`<tfoot><tr>${r.total.map((v,i)=>td(v,(r.cols[i]||[])[1])).join('')}</tr></tfoot>`:''}</table></div>
       ${r.rows.length>MAX?`<div style="font-size:12px;color:var(--muted);margin-top:6px">แสดง ${MAX} แถวแรกจาก ${r.rows.length} แถว — กด Export Excel เพื่อดูครบ</div>`:''}`;
   }
+  function taxPrintAll(){ const r=build('taxinv'); if(!r.ids||!r.ids.length){ UI.toast('ไม่มีใบกำกับภาษีในช่วงนี้','err'); return; }
+    if(r.ids.length>30&&!confirm('พิมพ์สำเนา '+r.ids.length+' ใบ ใช่ไหม?')) return; PAY.taxPrintAll(r.ids); }
   function setRType(t){ rtype=t; render(); setTimeout(()=>{ const el=document.querySelector('.rx-bar'), pn=document.getElementById('reportPanel'); if(el&&pn) pn.scrollTop=Math.max(0,el.offsetTop-90); },60); }
   let _xl=null;
   function loadXlsx(){ if(window.XLSX) return Promise.resolve(window.XLSX); if(_xl) return _xl;
@@ -7752,7 +7782,7 @@ const REPORT = (()=>{
     const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='sao_accounting_'+period+'_'+new Date().toISOString().slice(0,10)+'.csv'; a.click();
     UI.toast('ดาวน์โหลดไฟล์บัญชีแล้ว (เปิดใน Excel/FlowAccount ได้)','ok');
   }
-  return {setRType,exportXlsx,render,setPeriod,setCustom,setBranch,reload,exportCSV,exportAccounting,zReport};
+  return {setRType,taxPrintAll,exportXlsx,render,setPeriod,setCustom,setBranch,reload,exportCSV,exportAccounting,zReport};
 })();
 
 /* ============================================================
@@ -9925,7 +9955,7 @@ const SETTINGS = (()=>{
       + '</div>';
 
     $('#setPanel').innerHTML=`
-      <div class="panel-head"><h2>🔧 ตั้งค่าระบบ</h2><span style="margin-left:auto;font-size:12px;color:var(--muted)">build v12.56</span></div>
+      <div class="panel-head"><h2>🔧 ตั้งค่าระบบ</h2><span style="margin-left:auto;font-size:12px;color:var(--muted)">build v12.57</span></div>
       <div class="row2">
         <div style="background:var(--surface);padding:20px;border-radius:var(--r-card);box-shadow:var(--shadow)">
           <h3 style="margin-bottom:14px;font-size:16px">ข้อมูลร้าน</h3>
@@ -10171,7 +10201,7 @@ const SETTINGS = (()=>{
           <input type="file" id="restoreFile" accept=".json" style="display:none" onchange="SETTINGS.restore(this)">
           <button class="add-fab" style="background:var(--danger)" onclick="SETTINGS.confirmReset()">🗑️ ล้างข้อมูลทั้งหมด</button>
         </div>
-        <p style="color:var(--muted);font-size:12px;margin-top:10px">เวอร์ชัน 2.6 (build v12.56) · ข้อมูลเก็บในเครื่องนี้ (localStorage) · สำรองไฟล์ไว้สม่ำเสมอ</p>
+        <p style="color:var(--muted);font-size:12px;margin-top:10px">เวอร์ชัน 2.6 (build v12.57) · ข้อมูลเก็บในเครื่องนี้ (localStorage) · สำรองไฟล์ไว้สม่ำเสมอ</p>
       </div>`;
   }
   function save(){
