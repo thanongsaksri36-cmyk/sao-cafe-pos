@@ -7816,17 +7816,20 @@ function periodFrom(period,cFrom){
 let _cloudLoad='idle';        // idle | loading | done | offline | error
 function cloudLoadState(){ return _cloudLoad; }
 function cloudBanner(retryFn){
+  if(_rangeBusy) return '<div style="background:rgba(166,124,61,.12);border:1px solid var(--gold);border-radius:8px;padding:8px 12px;margin-bottom:10px;font-size:13px">☁️ กำลังดึงบิลย้อนหลัง '+esc(_rangeBusy)+' จาก cloud… <small style="color:var(--muted)">(ช่วงยาวอาจใช้เวลาสักครู่ · บิลจะขึ้นเองเมื่อเสร็จ)</small></div>';
   if(_cloudLoad==='loading') return '<div style="background:rgba(166,124,61,.12);border:1px solid var(--gold);border-radius:8px;padding:8px 12px;margin-bottom:10px;font-size:13px">☁️ กำลังโหลดข้อมูลจาก cloud…</div>';
   if(_cloudLoad==='offline')  return '<div style="background:rgba(192,57,43,.1);border:1px solid #C0392B;border-radius:8px;padding:8px 12px;margin-bottom:10px;font-size:13px">📴 <b>ออฟไลน์อยู่</b> — แสดงเฉพาะข้อมูลในเครื่อง · ต่อเน็ตแล้ว <a href="#" onclick="'+retryFn+';return false" style="color:var(--gold)">ลองใหม่</a></div>';
   if(_cloudLoad==='error')    return '<div style="background:rgba(192,57,43,.1);border:1px solid #C0392B;border-radius:8px;padding:8px 12px;margin-bottom:10px;font-size:13px">⚠️ โหลดจาก cloud ไม่สำเร็จ · <a href="#" onclick="'+retryFn+';return false" style="color:var(--gold)">ลองใหม่</a></div>';
   return '';
 }
 // ดึงย้อนหลังอัตโนมัติ 90 วัน ทันทีที่เปิดหน้า — ไม่ต้องกดอะไร ไม่เซฟลงเครื่อง
+let _autoP=null, _rangeBusy='';
 async function autoLoadCloud(after,force){
   if(_cloudLoad==='loading') return;
   if(_cloudLoad==='done' && !force) return;
   _cloudLoad='loading'; if(after) after();
-  const r=await CLOUD.ensureRange(Date.now()-90*86400000, Date.now());
+  _autoP=CLOUD.ensureRange(Date.now()-90*86400000, Date.now());
+  const r=await _autoP; _autoP=null;
   _cloudLoad = r.ok ? 'done' : (r.offline?'offline':'error');
   if(after) after();
 }
@@ -7835,8 +7838,11 @@ async function needRange(period,cFrom,cTo,after){
   const f=periodFrom(period,cFrom);
   const t=(period==='custom'&&cTo)?new Date(cTo+'T23:59:59.999').getTime():Date.now();
   if(f>=CLOUD.archFrom()){ after(); return; }                 // มีในเครื่องครบแล้ว
-  UI.toast('กำลังดึงข้อมูลย้อนหลังจาก cloud…','ok');
-  const r=await CLOUD.ensureRange(f,t);
+  const _lbl=(period==='custom'&&cFrom&&cTo)?[cFrom,cTo].map(x=>{ const [y,m,d]=x.split('-'); return d+'/'+m+'/'+(+y+543); }).join(' – '):'ช่วงที่เลือก';
+  _rangeBusy=_lbl; after();                                    // ⭐ v12.59 ขึ้นแถบบอกว่ากำลังดึง (เดิมหน้าจอนิ่ง ดูเหมือนไม่ทำงาน)
+  if(_autoP){ try{ await _autoP; }catch(e){} }               // รอบโหลดอัตโนมัติกำลังวิ่ง -> รอก่อน ไม่ดึงซ้อน
+  if(f>=CLOUD.archFrom()){ _rangeBusy=''; after(); return; }
+  const r=await CLOUD.ensureRange(f,t); _rangeBusy='';
   if(!r.ok){ UI.toast(r.offline?'⚠️ ออฟไลน์อยู่ — ดูย้อนหลังไม่ได้ ต่อเน็ตแล้วลองใหม่':('ดึงไม่สำเร็จ: '+(r.msg||'')),'err'); }
   else if(r.n) UI.toast('ดึงมา '+r.n+' บิลจาก cloud','ok');
   after();
@@ -10006,7 +10012,7 @@ const SETTINGS = (()=>{
       + '</div>';
 
     $('#setPanel').innerHTML=`
-      <div class="panel-head"><h2>🔧 ตั้งค่าระบบ</h2><span style="margin-left:auto;font-size:12px;color:var(--muted)">build v12.58</span></div>
+      <div class="panel-head"><h2>🔧 ตั้งค่าระบบ</h2><span style="margin-left:auto;font-size:12px;color:var(--muted)">build v12.59</span></div>
       <div class="row2">
         <div style="background:var(--surface);padding:20px;border-radius:var(--r-card);box-shadow:var(--shadow)">
           <h3 style="margin-bottom:14px;font-size:16px">ข้อมูลร้าน</h3>
@@ -10252,7 +10258,7 @@ const SETTINGS = (()=>{
           <input type="file" id="restoreFile" accept=".json" style="display:none" onchange="SETTINGS.restore(this)">
           <button class="add-fab" style="background:var(--danger)" onclick="SETTINGS.confirmReset()">🗑️ ล้างข้อมูลทั้งหมด</button>
         </div>
-        <p style="color:var(--muted);font-size:12px;margin-top:10px">เวอร์ชัน 2.6 (build v12.58) · ข้อมูลเก็บในเครื่องนี้ (localStorage) · สำรองไฟล์ไว้สม่ำเสมอ</p>
+        <p style="color:var(--muted);font-size:12px;margin-top:10px">เวอร์ชัน 2.6 (build v12.59) · ข้อมูลเก็บในเครื่องนี้ (localStorage) · สำรองไฟล์ไว้สม่ำเสมอ</p>
       </div>`;
   }
   function save(){
@@ -12513,16 +12519,23 @@ const CLOUD = (()=>{
   }
   let _olPull=0;
   // ดึงบิลย้อนหลังจาก cloud มาดู "ชั่วคราว" — ไม่เซฟลงเครื่อง ไม่กินพื้นที่
+  let _lite=null;                                  // ⭐ v12.59 null=ยังไม่รู้ · true=มี view orders_lite · false=ยังไม่รัน SQL 26
   async function fetchArchive(fromMs,toMs){
     if(status!=='online'||!client) return {ok:false,msg:'ยังไม่ออนไลน์'};
     try{
-      const r=await selShop('orders','data,updated_at',q=>q.gte('updated_at',Math.max(0,fromMs-86400000)));
+      const tw=q=>q.gte('updated_at',Math.max(0,fromMs-86400000));
+      let r=null, lite=false;
+      if(_lite!==false){ r=await selShop('orders_lite','data,updated_at',tw);
+        if(r&&r.error&&/orders_lite|PGRST205|42P01|schema cache|does not exist/i.test(String(r.error.message||'')+' '+String(r.error.code||''))){ _lite=false; r=null; }
+        else if(r&&!r.error){ _lite=true; lite=true; } }
+      if(!r) r=await selShop('orders','data,updated_at',tw);
       if(r.error||!r.data) return {ok:false,msg:(r.error&&r.error.message)||'ดึงไม่สำเร็จ'};
       const D=STORE.get(), arr=D.orders||(D.orders=[]);
       const have=new Set(arr.map(x=>x.id)); let n=0;
       r.data.forEach(row=>{ const o=cleanIn('orders',row.data); if(!o||have.has(o.id)) return;
         const c=o.createdAt||0; if(c<fromMs||c>toMs) return;
-        o._uat=row.updated_at||0; o._arch=1; arr.push(o); n++; });      // _arch = ชั่วคราว ไม่เซฟ
+        o._uat=row.updated_at||0; o._arch=1; if(lite&&!o.slipImg) o._strip=1;   // ไม่มีรูปสลิปมาด้วย -> ถ้าแก้บิลนี้ pushOrder จะดึงรูปเดิมจาก cloud มาใส่ก่อน (ไม่ทับรูปจริง)
+        arr.push(o); n++; });      // _arch = ชั่วคราว ไม่เซฟ
       return {ok:true,n};
     }catch(e){ return {ok:false,msg:String(e&&e.message||e)}; }
   }
