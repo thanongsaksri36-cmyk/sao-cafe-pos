@@ -7735,6 +7735,21 @@ const REPORT = (()=>{
     X.writeFile(wb,base+'.xlsx');
     UI.toast('ดาวน์โหลด Excel แล้ว ('+types.length+' รายงาน)','ok');
   }
+  // ⭐ v12.58 เขียนไฟล์ Excel หลายชีต — sheets:[{name,head:[บรรทัดหัว],cols:[[หัว,ชนิด]],rows,total}] · ออฟไลน์ = CSV ชีตแรก
+  async function xlsxSheets(sheets,fname){
+    let X=null; try{ UI.toast('กำลังสร้างไฟล์ Excel…','ok'); X=await loadXlsx(); }catch(e){}
+    const aoaOf=sh=>{ const a=(sh.head||[]).map(t=>[t]); a.push([]); const top=a.length; a.push(sh.cols.map(c=>c[0])); sh.rows.forEach(r=>a.push(r.map(_xs))); if(sh.total&&sh.rows.length) a.push(sh.total.map(_xs)); return {a,top}; };
+    if(!X){ const {a}=aoaOf(sheets[0]); const csv=a.map(r=>r.map(v=>{ v=String(v==null?'':v); return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v; }).join(',')).join('\n');
+      const el=document.createElement('a'); el.href=URL.createObjectURL(new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8'})); el.download=fname+'.csv'; el.click();
+      UI.toast('ออฟไลน์ — ดาวน์โหลดเป็น CSV แทน (เปิดใน Excel ได้)','err'); return; }
+    const wb=X.utils.book_new();
+    sheets.forEach(sh=>{ const {a,top}=aoaOf(sh); const ws=X.utils.aoa_to_sheet(a);
+      ws['!cols']=sh.cols.map((c,i)=>({wch:Math.min(40,Math.max(8,c[0].length+2,...a.slice(top+1).map(r=>String(r[i]==null?'':r[i]).length+1)))}));
+      const rg=X.utils.decode_range(ws['!ref']||'A1');
+      for(let R=top+1;R<=rg.e.r;R++) sh.cols.forEach((c,C)=>{ const cell=ws[X.utils.encode_cell({r:R,c:C})]; if(cell&&cell.t==='n') cell.z=(c[1]==='b'?'#,##0.00':'#,##0'); });
+      X.utils.book_append_sheet(wb,ws,String(sh.name).replace(/[\\\/\?\*\[\]:]/g,' ').slice(0,31)); });
+    X.writeFile(wb,fname+'.xlsx'); UI.toast('ดาวน์โหลด Excel แล้ว','ok');
+  }
   function setPeriod(p){ period=p; needRange(p,cFrom,cTo,render); }
   function reload(){ autoLoadCloud(render,true); }
   function setCustom(){ const f=$('#repFrom').value, t=$('#repTo').value; if(f)cFrom=f; if(t)cTo=t; if(cFrom&&cTo){ if(cFrom>cTo){ const x=cFrom; cFrom=cTo; cTo=x; } period='custom'; needRange('custom',cFrom,cTo,render); } }
@@ -7782,7 +7797,7 @@ const REPORT = (()=>{
     const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='sao_accounting_'+period+'_'+new Date().toISOString().slice(0,10)+'.csv'; a.click();
     UI.toast('ดาวน์โหลดไฟล์บัญชีแล้ว (เปิดใน Excel/FlowAccount ได้)','ok');
   }
-  return {setRType,taxPrintAll,exportXlsx,render,setPeriod,setCustom,setBranch,reload,exportCSV,exportAccounting,zReport};
+  return {setRType,taxPrintAll,exportXlsx,xlsxSheets,render,setPeriod,setCustom,setBranch,reload,exportCSV,exportAccounting,zReport};
 })();
 
 /* ============================================================
@@ -7853,6 +7868,41 @@ const HISTORY = (()=>{
     if(period==='week')return (n-d)/86400000<=7;
     if(period==='custom'){ if(!cFrom||!cTo) return true; const ts=o.createdAt, f=new Date(cFrom+'T00:00:00').getTime(), t=new Date(cTo+'T23:59:59.999').getTime(); return ts>=f&&ts<=t; }
     return true; }
+  function curList(){
+    let base=STORE.get().orders.filter(o=>inP(o)&&(o.branchId||'BR-001')===STORE.bid());
+    if(q) base=base.filter(o=>(o.no||'').toLowerCase().includes(q));
+    const orders=(pay==='all')?base:base.filter(o=>(o.method||'unpaid')===pay || (o.method==='mixed'&&isPaidOrder(o)&&payPart(o,pay)>0));
+    return orders.slice().sort((a,b)=>a.createdAt-b.createdAt); }
+  // ⭐ v12.58 Export Excel ส่งบัญชี — ชีต "บิล" + ชีต "รายการสินค้า"
+  function exportXlsx(){
+    const L=curList(); if(!L.length){ UI.toast('ไม่มีบิลในช่วงนี้','err'); return; }
+    const bt=v=>Math.round(+v||0)/100, p2=n=>String(n).padStart(2,'0');
+    const ts=o=>(isPaidOrder(o)&&o.paidAt)||o.createdAt;
+    const dTxt=t=>{ const d=new Date(t); return p2(d.getDate())+'/'+p2(d.getMonth()+1)+'/'+(d.getFullYear()+543); }, tTxt=t=>{ const d=new Date(t); return p2(d.getHours())+':'+p2(d.getMinutes()); };
+    const DLV=['grab','lineman','shopee'];
+    const st=o=>o.merged?'รวมเข้าบิลอื่นแล้ว (ไม่นับ)':o.status==='void'?'ยกเลิก'+(o.voidReason?' ('+o.voidReason+')':''):!isPaidOrder(o)||o.method==='unpaid'?'ยังไม่จ่าย':'สำเร็จ';
+    const units=o=>(o.items||[]).reduce((x,it)=>x+(+it.qty||0),0);
+    const ok=L.filter(o=>isPaidOrder(o)&&o.method!=='unpaid'), S=f=>ok.reduce((x,o)=>x+(+f(o)||0),0);
+    const pp=(o,k)=>(isPaidOrder(o)&&o.method!=='unpaid')?payPart(o,k):0;
+    const rows=L.map(o=>{ const t=(o.taxInv&&typeof o.taxInv==='object')?o.taxInv:{}, paid=isPaidOrder(o)&&o.method!=='unpaid';
+      return [dTxt(ts(o)),tTxt(ts(o)),o.no||'',String(o.receiptNo||''),o.table||'',otypeName(o.type),paid?payLabel(o.method):'',
+        bt(pp(o,'cash')),bt(pp(o,'transfer')+pp(o,'promptpay')),bt(pp(o,'card')),bt(pp(o,'thaichuay')),bt(paid&&DLV.includes(o.method)?o.total:0),
+        o.payRef||'',o.staffName||'',units(o),bt(o.subtotal),bt(o.discount),o.discountLabel||'',bt(o.service),bt((+o.total||0)-(+o.vat||0)),bt(o.vat),bt(o.total),st(o),t.name||'',t.taxid||'']; });
+    const cols=[['วันที่','t'],['เวลา','t'],['เลขบิล','t'],['เลขที่ใบเสร็จ','t'],['โต๊ะ','t'],['ช่องทางขาย','t'],['ชำระโดย','t'],
+      ['เงินสด','b'],['โอน/พร้อมเพย์','b'],['บัตรเครดิต','b'],['ไทยช่วยไทย','b'],['แอปเดลิเวอรี่','b'],['เลขอ้างอิงการชำระ','t'],['พนักงาน','t'],['ชิ้น','n'],
+      ['ยอดก่อนลด','b'],['ส่วนลด','b'],['โปร/ส่วนลด','t'],['ค่าบริการ','b'],['มูลค่าก่อน VAT','b'],['VAT','b'],['ยอดสุทธิ','b'],['สถานะ','t'],['ใบกำกับเต็มรูป: ผู้ซื้อ','t'],['เลขผู้เสียภาษีผู้ซื้อ','t']];
+    const total=['รวมเฉพาะบิลสำเร็จ ('+ok.length+' บิล)','','','','','','',bt(S(o=>pp(o,'cash'))),bt(S(o=>pp(o,'transfer')+pp(o,'promptpay'))),bt(S(o=>pp(o,'card'))),bt(S(o=>pp(o,'thaichuay'))),bt(S(o=>DLV.includes(o.method)?o.total:0)),
+      '','',S(units),bt(S(o=>o.subtotal)),bt(S(o=>o.discount)),'',bt(S(o=>o.service)),bt(S(o=>(+o.total||0)-(+o.vat||0))),bt(S(o=>o.vat)),bt(S(o=>o.total)),'','',''];
+    const irows=[]; ok.forEach(o=>(o.items||[]).forEach(it=>{ const u=(+it.base||0)+(+it.modPrice||0);
+      irows.push([dTxt(ts(o)),o.no||'',String(o.receiptNo||''),it.name||'',(it.mods||[]).filter(x=>x&&x.name!=='ปกติ').map(x=>x.name).join(', '),+it.qty||0,bt(u),bt(u*(+it.qty||0)),payLabel(o.method)]); }));
+    const icols=[['วันที่','t'],['เลขบิล','t'],['เลขที่ใบเสร็จ','t'],['สินค้า','t'],['ตัวเลือก','t'],['จำนวน','n'],['ราคา/หน่วย','b'],['รวม','b'],['ชำระโดย','t']];
+    const m=STORE.binfo(), pTxt=period==='custom'&&cFrom&&cTo?(cFrom+' ถึง '+cTo):({today:'วันนี้',week:'7 วันล่าสุด',all:'ทั้งหมด'})[period]||period;
+    const fl=(pay==='all'?'ทุกวิธีชำระ':((PM[pay]||[])[1]||pay))+(q?' · ค้นหา "'+q+'"':'');
+    const head=['ประวัติบิล — สำหรับส่งบัญชี',(m.legalName?m.legalName+' · ':'')+(m.shopName||'')+' '+(m.branchName||'')+(m.taxId?' · เลขผู้เสียภาษี '+m.taxId:''),'ช่วงเวลา: '+pTxt+' · '+fl+' · ออกรายงาน '+new Date().toLocaleString('th-TH')];
+    const stamp=new Date().toISOString().slice(0,10);
+    REPORT.xlsxSheets([{name:'บิล',head,cols,rows,total},{name:'รายการสินค้า',head:[head[0]+' (รายการสินค้า เฉพาะบิลสำเร็จ)',head[1],head[2]],cols:icols,rows:irows,
+      total:['รวม','','','','',irows.reduce((x,r)=>x+r[5],0),'',Math.round(irows.reduce((x,r)=>x+r[7]*100,0))/100,'']}],'SAO_ประวัติบิล_'+(m.branchName||'')+'_'+stamp);
+  }
   function render(){
     autoLoadCloud(render);                                   // ⭐ เปิดหน้าปุ๊บดึงจาก cloud เอง ไม่ต้องเลือกวัน
     let base=STORE.get().orders.filter(o=>inP(o)&&(o.branchId||'BR-001')===STORE.bid());
@@ -7873,6 +7923,7 @@ const HISTORY = (()=>{
       <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px">
         <div class="field" style="max-width:250px;margin:0"><input placeholder="ค้นหาเลขบิล เช่น 001" oninput="HISTORY.search(this.value)"></div>
         <button class="sub-tab" style="margin:0" onclick="HISTORY.loadArchive()" title="บิลเก่าที่ล้างออกจากเครื่องไปแล้ว ยังอยู่บน cloud">☁️ ดึงบิลย้อนหลัง${CLOUD.archCount()?(' ('+CLOUD.archCount()+')'):''}</button>
+        <button class="sub-tab" style="margin:0;background:#1D6F42;color:#fff;border-color:#1D6F42" onclick="HISTORY.exportXlsx()" title="ส่งออกบิลตามที่กรองอยู่ (ช่วงวัน · วิธีชำระ · ค้นหา)">⬇️ Export Excel (ส่งบัญชี)</button>
         <div class="sub-tabs" style="margin:0">
           <button class="sub-tab ${pay==='all'?'active':''}" onclick="HISTORY.setPay('all')">ทั้งหมด (${allN})</button>
           ${Object.keys(PM).map(k=>{ const c=sum[k]; if(!c&&pay!==k) return '';
@@ -7953,7 +8004,7 @@ const HISTORY = (()=>{
       UI.toast('บิล '+o.no+': '+payLabel(from)+' → '+payLabel(m)+' แล้ว','ok');
     },'void');
   }
-  return {changePay,changePayTo,render,setPeriod,setPay,setCustom,search,loadArchive,reload,receipt,voidIt};
+  return {changePay,changePayTo,exportXlsx,render,setPeriod,setPay,setCustom,search,loadArchive,reload,receipt,voidIt};
 })();
 
 /* ============================================================
@@ -9955,7 +10006,7 @@ const SETTINGS = (()=>{
       + '</div>';
 
     $('#setPanel').innerHTML=`
-      <div class="panel-head"><h2>🔧 ตั้งค่าระบบ</h2><span style="margin-left:auto;font-size:12px;color:var(--muted)">build v12.57</span></div>
+      <div class="panel-head"><h2>🔧 ตั้งค่าระบบ</h2><span style="margin-left:auto;font-size:12px;color:var(--muted)">build v12.58</span></div>
       <div class="row2">
         <div style="background:var(--surface);padding:20px;border-radius:var(--r-card);box-shadow:var(--shadow)">
           <h3 style="margin-bottom:14px;font-size:16px">ข้อมูลร้าน</h3>
@@ -10201,7 +10252,7 @@ const SETTINGS = (()=>{
           <input type="file" id="restoreFile" accept=".json" style="display:none" onchange="SETTINGS.restore(this)">
           <button class="add-fab" style="background:var(--danger)" onclick="SETTINGS.confirmReset()">🗑️ ล้างข้อมูลทั้งหมด</button>
         </div>
-        <p style="color:var(--muted);font-size:12px;margin-top:10px">เวอร์ชัน 2.6 (build v12.57) · ข้อมูลเก็บในเครื่องนี้ (localStorage) · สำรองไฟล์ไว้สม่ำเสมอ</p>
+        <p style="color:var(--muted);font-size:12px;margin-top:10px">เวอร์ชัน 2.6 (build v12.58) · ข้อมูลเก็บในเครื่องนี้ (localStorage) · สำรองไฟล์ไว้สม่ำเสมอ</p>
       </div>`;
   }
   function save(){
