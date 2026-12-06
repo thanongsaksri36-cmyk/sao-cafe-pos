@@ -4919,15 +4919,16 @@ const PAY = (()=>{
     const cart=POS.getCart(), member=POS.getMember(), discount=POS.getDiscount();
     const _rno=await CLOUD.nextNo('receipt');   // เลขใบเสร็จ atomic ฝั่ง server (fallback local ออฟไลน์)
     // ⭐ จองเลขบิลทันที ณ ตอนสร้าง — ไม่ผูกกับ clearAfterPay อีก (เดิมถ้าพังหลังบันทึก เลขจะไม่เดิน)
+    const _src0=_tab?_srcs.filter(o=>o&&o.no).sort((a,b)=>(a.createdAt||0)-(b.createdAt||0))[0]:null;   // ⭐ v12.62 บิลค้างใบแรกของโต๊ะ/ออเดอร์นี้
     const _c=STORE.bcounter(), _localBefore=_c.orderNo;
-    let _ono=await CLOUD.nextNo('order');            // ออนไลน์=เลข server · ออฟไลน์=เลขเครื่อง (ตัวมัน ++ ให้แล้ว)
-    try{
+    let _ono=_src0?0:await CLOUD.nextNo('order');   // ออนไลน์=เลข server · ออฟไลน์=เลขเครื่อง (ตัวมัน ++ ให้แล้ว) · ⭐ v12.62 ใช้เลขเดิม = ไม่จองเลขใหม่
+    if(!_src0) try{
       if(!(_ono>0) || _ono<_localBefore) _ono=_localBefore;   // server ยังไม่เริ่ม/ต่ำกว่า -> ใช้เลขเครื่อง
       if(_c.orderNo<=_ono) _c.orderNo=_ono+1;                 // ดันเคาน์เตอร์ให้เลยเลขที่ใช้เสมอ
       STORE.save();
     }catch(e){ console.error('reserve orderNo',e); }
     const _no='#'+STORE.deviceTag()+'-'+String(_ono).padStart(3,'0');
-    const _noUse=(_tab&&_srcs.length===1&&_srcs[0]&&_srcs[0].no)?_srcs[0].no:_no;   // ⭐ v12.14 ปิดบิลใบเดียว (เช่น กลับบ้าน) ใช้เลขเดิม ตรงกับใบรับออเดอร์ที่ลูกค้าถือ
+    const _noUse=_src0?_src0.no:_no;   // ⭐ v12.62 (เดิม v12.14 เฉพาะใบเดียว) ปิดบิลค้างทุกแบบใช้เลขบิลค้างใบแรก   // ⭐ v12.14 ปิดบิลใบเดียว (เช่น กลับบ้าน) ใช้เลขเดิม ตรงกับใบรับออเดอร์ที่ลูกค้าถือ
     const order={
       id:STORE.uuid(), no:_noUse, receiptNo:_rno, branchId:STORE.bid(),
       type:POS.getType(), table:POS.getTable()||'',
@@ -10064,7 +10065,7 @@ const SETTINGS = (()=>{
       + '</div>';
 
     $('#setPanel').innerHTML=`
-      <div class="panel-head"><h2>🔧 ตั้งค่าระบบ</h2><span style="margin-left:auto;font-size:12px;color:var(--muted)">build v12.61</span></div>
+      <div class="panel-head"><h2>🔧 ตั้งค่าระบบ</h2><span style="margin-left:auto;font-size:12px;color:var(--muted)">build v12.62</span></div>
       <div class="row2">
         <div style="background:var(--surface);padding:20px;border-radius:var(--r-card);box-shadow:var(--shadow)">
           <h3 style="margin-bottom:14px;font-size:16px">ข้อมูลร้าน</h3>
@@ -10310,7 +10311,7 @@ const SETTINGS = (()=>{
           <input type="file" id="restoreFile" accept=".json" style="display:none" onchange="SETTINGS.restore(this)">
           <button class="add-fab" style="background:var(--danger)" onclick="SETTINGS.confirmReset()">🗑️ ล้างข้อมูลทั้งหมด</button>
         </div>
-        <p style="color:var(--muted);font-size:12px;margin-top:10px">เวอร์ชัน 2.6 (build v12.61) · ข้อมูลเก็บในเครื่องนี้ (localStorage) · สำรองไฟล์ไว้สม่ำเสมอ</p>
+        <p style="color:var(--muted);font-size:12px;margin-top:10px">เวอร์ชัน 2.6 (build v12.62) · ข้อมูลเก็บในเครื่องนี้ (localStorage) · สำรองไฟล์ไว้สม่ำเสมอ</p>
       </div>`;
   }
   function save(){
