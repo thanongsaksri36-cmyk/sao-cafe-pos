@@ -7415,7 +7415,8 @@ const REPORT = (()=>{
     return true;
   }
   function sales(){ return STORE.get().orders.filter(o=>isPaidOrder(o)&&inPeriod(o)&&inBranch(o)); }
-  function render(){
+  function render(){ try{ render0(); }catch(e){ renderErr('reportPanel',e,'REPORT.render()'); } }   // ⭐ v12.60
+  function render0(){
     autoLoadCloud(render);                                   // ⭐ เปิดหน้าปุ๊บดึงจาก cloud เอง
     const orders=sales();
     const revenue=orders.reduce((s,o)=>s+o.total,0);
@@ -7738,7 +7739,7 @@ const REPORT = (()=>{
   // ⭐ v12.58 เขียนไฟล์ Excel หลายชีต — sheets:[{name,head:[บรรทัดหัว],cols:[[หัว,ชนิด]],rows,total}] · ออฟไลน์ = CSV ชีตแรก
   async function xlsxSheets(sheets,fname){
     let X=null; try{ UI.toast('กำลังสร้างไฟล์ Excel…','ok'); X=await loadXlsx(); }catch(e){}
-    const aoaOf=sh=>{ const a=(sh.head||[]).map(t=>[t]); a.push([]); const top=a.length; a.push(sh.cols.map(c=>c[0])); sh.rows.forEach(r=>a.push(r.map(_xs))); if(sh.total&&sh.rows.length) a.push(sh.total.map(_xs)); return {a,top}; };
+    const aoaOf=sh=>{ const a=(sh.head||[]).map(t=>[t]); if(a.length) a.push([]); const top=a.length; a.push(sh.cols.map(c=>c[0])); sh.rows.forEach(r=>a.push(r.map(_xs))); if(sh.total&&sh.rows.length) a.push(sh.total.map(_xs)); return {a,top}; };
     if(!X){ const {a}=aoaOf(sheets[0]); const csv=a.map(r=>r.map(v=>{ v=String(v==null?'':v); return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v; }).join(',')).join('\n');
       const el=document.createElement('a'); el.href=URL.createObjectURL(new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8'})); el.download=fname+'.csv'; el.click();
       UI.toast('ออฟไลน์ — ดาวน์โหลดเป็น CSV แทน (เปิดใน Excel ได้)','err'); return; }
@@ -7815,22 +7816,30 @@ function periodFrom(period,cFrom){
 // ===== โหลดข้อมูลจาก cloud อัตโนมัติเมื่อเปิดหน้าประวัติบิล/รายงาน =====
 let _cloudLoad='idle';        // idle | loading | done | offline | error
 function cloudLoadState(){ return _cloudLoad; }
+function renderErr(id,e,retry){ try{ console.error('render '+id,e); }catch(_){}
+  const el=document.getElementById(id); if(!el) return;
+  const msg=String(e&&e.message||e), st=String(e&&e.stack||'').split('\n').slice(1,3).map(x=>x.trim()).join(' | ');
+  el.innerHTML='<div style="background:rgba(192,57,43,.08);border:1px solid #C0392B;border-radius:10px;padding:14px 16px;margin:10px 0;font-size:14px;line-height:1.6">⚠️ <b>หน้านี้แสดงผลไม่สำเร็จ</b><br>สาเหตุ: <b>'+esc(msg)+'</b><br><small style="color:var(--muted)">'+esc(st)+'</small><br>'
+    +'<button class="add-fab" style="margin-top:8px" onclick="'+retry+'">🔄 ลองใหม่</button> <span style="font-size:12px;color:var(--muted)">ถ่ายหน้าจอนี้ส่งให้ผู้ดูแลระบบ</span></div>'; }
 function cloudBanner(retryFn){
-  if(_rangeBusy) return '<div style="background:rgba(166,124,61,.12);border:1px solid var(--gold);border-radius:8px;padding:8px 12px;margin-bottom:10px;font-size:13px">☁️ กำลังดึงบิลย้อนหลัง '+esc(_rangeBusy)+' จาก cloud… <small style="color:var(--muted)">(ช่วงยาวอาจใช้เวลาสักครู่ · บิลจะขึ้นเองเมื่อเสร็จ)</small></div>';
-  if(_cloudLoad==='loading') return '<div style="background:rgba(166,124,61,.12);border:1px solid var(--gold);border-radius:8px;padding:8px 12px;margin-bottom:10px;font-size:13px">☁️ กำลังโหลดข้อมูลจาก cloud…</div>';
+  if(_rangeBusy) return '<div style="background:rgba(166,124,61,.12);border:1px solid var(--gold);border-radius:8px;padding:8px 12px;margin-bottom:10px;font-size:13px">☁️ กำลังดึงบิลย้อนหลัง '+esc(_rangeBusy)+' จาก cloud…<span id="cloudProg"></span> <small style="color:var(--muted)">(ช่วงยาวอาจใช้เวลาสักครู่ · บิลจะขึ้นเองเมื่อเสร็จ)</small></div>';
+  if(_cloudLoad==='loading') return '<div style="background:rgba(166,124,61,.12);border:1px solid var(--gold);border-radius:8px;padding:8px 12px;margin-bottom:10px;font-size:13px">☁️ กำลังโหลดข้อมูลจาก cloud…<span id="cloudProg"></span></div>';
   if(_cloudLoad==='offline')  return '<div style="background:rgba(192,57,43,.1);border:1px solid #C0392B;border-radius:8px;padding:8px 12px;margin-bottom:10px;font-size:13px">📴 <b>ออฟไลน์อยู่</b> — แสดงเฉพาะข้อมูลในเครื่อง · ต่อเน็ตแล้ว <a href="#" onclick="'+retryFn+';return false" style="color:var(--gold)">ลองใหม่</a></div>';
+  if(_cloudLoad==='error'&&_cloudErr) return '<div style="background:rgba(192,57,43,.1);border:1px solid #C0392B;border-radius:8px;padding:8px 12px;margin-bottom:10px;font-size:13px">⚠️ โหลดจาก cloud ไม่สำเร็จ: <b>'+esc(_cloudErr)+'</b> · <a href="#" onclick="'+retryFn+';return false" style="color:var(--gold);font-weight:700">ลองใหม่</a></div>';
   if(_cloudLoad==='error')    return '<div style="background:rgba(192,57,43,.1);border:1px solid #C0392B;border-radius:8px;padding:8px 12px;margin-bottom:10px;font-size:13px">⚠️ โหลดจาก cloud ไม่สำเร็จ · <a href="#" onclick="'+retryFn+';return false" style="color:var(--gold)">ลองใหม่</a></div>';
   return '';
 }
 // ดึงย้อนหลังอัตโนมัติ 90 วัน ทันทีที่เปิดหน้า — ไม่ต้องกดอะไร ไม่เซฟลงเครื่อง
-let _autoP=null, _rangeBusy='';
+let _autoP=null, _rangeBusy='', _cloudErr='', _archT0=0;
+function archProg(n,done){ if(!n&&!done) _archT0=Date.now(); const el=document.getElementById('cloudProg'); if(!el) return;
+  el.textContent=done?(' · ได้ข้อมูลแล้ว '+Number(n||0).toLocaleString('th-TH')+' รายการ กำลังจัดแสดง…'):(' · ดึงแล้ว '+Number(n||0).toLocaleString('th-TH')+' รายการ ('+Math.round((Date.now()-_archT0)/1000)+' วิ)'); }
 async function autoLoadCloud(after,force){
   if(_cloudLoad==='loading') return;
   if(_cloudLoad==='done' && !force) return;
   _cloudLoad='loading'; if(after) after();
   _autoP=CLOUD.ensureRange(Date.now()-90*86400000, Date.now());
   const r=await _autoP; _autoP=null;
-  _cloudLoad = r.ok ? 'done' : (r.offline?'offline':'error');
+  _cloudLoad = r.ok ? 'done' : (r.offline?'offline':'error'); _cloudErr=r.ok?'':String(r.msg||'');
   if(after) after();
 }
 // โหลดข้อมูลย้อนหลังจาก cloud ให้พอกับช่วงที่เลือก แล้วค่อย render
@@ -7842,7 +7851,8 @@ async function needRange(period,cFrom,cTo,after){
   _rangeBusy=_lbl; after();                                    // ⭐ v12.59 ขึ้นแถบบอกว่ากำลังดึง (เดิมหน้าจอนิ่ง ดูเหมือนไม่ทำงาน)
   if(_autoP){ try{ await _autoP; }catch(e){} }               // รอบโหลดอัตโนมัติกำลังวิ่ง -> รอก่อน ไม่ดึงซ้อน
   if(f>=CLOUD.archFrom()){ _rangeBusy=''; after(); return; }
-  const r=await CLOUD.ensureRange(f,t); _rangeBusy='';
+  let r; try{ r=await CLOUD.ensureRange(f,t); }catch(e){ r={ok:false,msg:String(e&&e.message||e)}; } _rangeBusy='';
+  if(!r.ok&&!r.offline){ _cloudLoad='error'; _cloudErr='ดึงช่วง '+_lbl+' ไม่สำเร็จ — '+(r.msg||''); }
   if(!r.ok){ UI.toast(r.offline?'⚠️ ออฟไลน์อยู่ — ดูย้อนหลังไม่ได้ ต่อเน็ตแล้วลองใหม่':('ดึงไม่สำเร็จ: '+(r.msg||'')),'err'); }
   else if(r.n) UI.toast('ดึงมา '+r.n+' บิลจาก cloud','ok');
   after();
@@ -7909,7 +7919,48 @@ const HISTORY = (()=>{
     REPORT.xlsxSheets([{name:'บิล',head,cols,rows,total},{name:'รายการสินค้า',head:[head[0]+' (รายการสินค้า เฉพาะบิลสำเร็จ)',head[1],head[2]],cols:icols,rows:irows,
       total:['รวม','','','','',irows.reduce((x,r)=>x+r[5],0),'',Math.round(irows.reduce((x,r)=>x+r[7]*100,0))/100,'']}],'SAO_ประวัติบิล_'+(m.branchName||'')+'_'+stamp);
   }
-  function render(){
+  // ⭐ v12.60 Export ตามฟอร์มบัญชี — คอลัมน์ตรงกับ "รายงานสรุปยอดขาย" · เฉพาะบิลที่ชำระแล้ว (ไม่รวมยกเลิก/ยังไม่จ่าย/บิลที่รวมเข้าบิลอื่น)
+  //   ส่วนลดท้ายบิลแบ่งลงแต่ละเมนูตามสัดส่วน · ค่าบริการ/VAT นอก เป็นแถวแยก -> "ราคาสุทธิ" รวมทั้งบิล = ยอดบิลจริงพอดี
+  function exportForm(){
+    const L=curList().filter(o=>isPaidOrder(o)&&o.method!=='unpaid'&&!o.merged);
+    if(!L.length){ UI.toast('ไม่มีบิลที่ชำระแล้วในช่วงนี้','err'); return; }
+    const bt=v=>Math.round(+v||0)/100, p2=n=>String(n).padStart(2,'0'), ts=o=>o.paidAt||o.createdAt;
+    const dTxt=t=>{ const d=new Date(t); return p2(d.getDate())+'/'+p2(d.getMonth()+1)+'/'+(d.getFullYear()+543); }, tTxt=t=>{ const d=new Date(t); return p2(d.getHours())+':'+p2(d.getMinutes()); };
+    const GRP={bar:'เครื่องดื่ม',dessert:'ขนม/ของหวาน',kitchen:'อาหาร',dimsum:'ติ่มซำ'};
+    const catOf=it=>{ const p=it.productId&&STORE.find('products',it.productId), c=p&&p.cat&&STORE.find('categories',p.cat); let st=''; try{ st=c?KDS.catStation(c):''; }catch(e){} return {g:GRP[st]||'',c:(c&&c.name)||''}; };
+    const payTxt=o=>o.method==='mixed'?('แบ่งจ่าย ('+Object.keys(o.payParts||{}).filter(k=>+o.payParts[k]>0).map(k=>payLabel(k)+' '+bt(o.payParts[k]).toFixed(2)).join(' / ')+')'):payLabel(o.method);
+    const rows=[], seen=new Set(), byNo={}, days={}; let nb=0, G=0, DS=0, N=0, Q=0;
+    L.slice().sort((a,b)=>ts(a)-ts(b)).forEach(o=>{ if(seen.has(o.id)) return; seen.add(o.id); nb++;
+      const its=(o.items||[]).filter(it=>it&&(+it.qty||0)>0);
+      const lines=its.map(it=>Math.round(((+it.base||0)+(+it.modPrice||0))*(+it.qty||0)));
+      const gsum=lines.reduce((a,b)=>a+b,0), disc=Math.max(0,Math.min(Math.round(+o.discount||0),gsum));
+      const dl=lines.map(v=>gsum?Math.floor(disc*v/gsum):0), rem=disc-dl.reduce((a,b)=>a+b,0);
+      if(rem&&lines.length) dl[lines.indexOf(Math.max(...lines))]+=rem;          // เศษสตางค์ไปไว้เมนูที่แพงสุด
+      const D=dTxt(ts(o)), T=tTxt(ts(o)), ch=otypeName(o.type), pay=payTxt(o), no=o.no||'';
+      its.forEach((it,i)=>{ const k=catOf(it), opt=(it.mods||[]).filter(m=>m&&m.name&&m.name!=='ปกติ').map(m=>m.name).join(', ');
+        rows.push([D,T,no,(it.name||'')+(opt?' ['+opt+']':''),+it.qty||0,bt((+it.base||0)+(+it.modPrice||0)),bt(lines[i]),bt(dl[i]),bt(lines[i]-dl[i]),ch,pay,k.g,k.c]); Q+=(+it.qty||0); });
+      const adj=Math.round(+o.total||0)-(gsum-disc);                               // ค่าบริการ / VAT นอก / ปรับยอด
+      if(adj) rows.push([D,T,no,(+o.service>0?'ค่าบริการ'+(adj!==Math.round(+o.service)?' / VAT':''):(adj>0?'VAT / ปรับยอดบิล':'ปรับยอดบิล')),1,bt(adj),bt(adj),0,bt(adj),ch,pay,'อื่น ๆ','']);
+      G+=gsum+adj; DS+=disc; N+=Math.round(+o.total||0);
+      const dy=days[D]||(days[D]={n:0,g:0,d:0,t:0}); dy.n++; dy.g+=gsum+adj; dy.d+=disc; dy.t+=Math.round(+o.total||0);
+      (byNo[D+'|'+no]=byNo[D+'|'+no]||[]).push(o); });
+    const cols=[['วันที่ชำระเงิน','t'],['เวลาที่ชำระเงิน','t'],['หมายเลขใบเสร็จ / ID QBS','t'],['ชื่อเมนู','t'],['จำนวน','n'],['ราคาต่อหน่วย','b'],['ยอดก่อนลด','b'],['ส่วนลดสินค้า','b'],['ราคาสุทธิ','b'],['ช่องทาง','t'],['ประเภทการชำระเงิน','t'],['กลุ่ม','t'],['หมวดสินค้า','t']];
+    const total=['รวม '+nb+' บิล','','','',Q,'',bt(G),bt(DS),bt(N),'','','',''];
+    const dk=Object.keys(days);
+    const sum={name:'สรุปรายวัน',head:['สรุปยอดรายวัน (ใช้เทียบกับรายงานในระบบ POS)'],cols:[['วันที่','t'],['จำนวนบิล','n'],['ยอดก่อนลด','b'],['ส่วนลด','b'],['ยอดสุทธิ','b']],
+      rows:dk.map(d=>[d,days[d].n,bt(days[d].g),bt(days[d].d),bt(days[d].t)]),total:['รวม',nb,bt(G),bt(DS),bt(N)]};
+    const sheets=[{name:'รายงานสรุปยอดขาย',head:null,cols,rows,total},sum];
+    // กันยอดเบิ้ล: เลขบิลเดียวกันในวันเดียวกันมีมากกว่า 1 บิล -> แยกชีตให้ตรวจ (ระบบนับเป็นคนละบิลตาม id)
+    const dup=Object.keys(byNo).filter(k=>byNo[k].length>1);
+    if(dup.length) sheets.push({name:'ตรวจ เลขบิลซ้ำ',head:['เลขบิลเดียวกันในวันเดียวกันมีมากกว่า 1 บิล — ตรวจว่าเป็นบิลซ้ำจริงหรือไม่ก่อนส่งบัญชี'],
+      cols:[['วันที่','t'],['เลขบิล','t'],['เวลาชำระ','t'],['ยอด','b'],['ชำระโดย','t'],['รหัสบิลในระบบ','t']],
+      rows:dup.flatMap(k=>byNo[k].map(o=>[dTxt(ts(o)),o.no||'',tTxt(ts(o)),bt(o.total),payLabel(o.method),String(o.id||'').slice(0,8)]))});
+    const m=STORE.binfo(), pTxt=period==='custom'&&cFrom&&cTo?(cFrom+'_ถึง_'+cTo):(({today:'วันนี้',week:'7วัน',all:'ทั้งหมด'})[period]||period);
+    REPORT.xlsxSheets(sheets,'รายงานสรุปยอดขาย_'+(m.legalName||m.shopName||'')+'_'+(m.branchName||'')+'_'+pTxt);
+    if(dup.length) setTimeout(()=>UI.toast('⚠️ พบเลขบิลซ้ำ '+dup.length+' เลข — ดูชีต "ตรวจ เลขบิลซ้ำ"','err'),1500);
+  }
+  function render(){ try{ render0(); }catch(e){ renderErr('historyPanel',e,'HISTORY.render()'); } }   // ⭐ v12.60
+  function render0(){
     autoLoadCloud(render);                                   // ⭐ เปิดหน้าปุ๊บดึงจาก cloud เอง ไม่ต้องเลือกวัน
     let base=STORE.get().orders.filter(o=>inP(o)&&(o.branchId||'BR-001')===STORE.bid());
     if(q) base=base.filter(o=>(o.no||'').toLowerCase().includes(q));
@@ -7930,6 +7981,7 @@ const HISTORY = (()=>{
         <div class="field" style="max-width:250px;margin:0"><input placeholder="ค้นหาเลขบิล เช่น 001" oninput="HISTORY.search(this.value)"></div>
         <button class="sub-tab" style="margin:0" onclick="HISTORY.loadArchive()" title="บิลเก่าที่ล้างออกจากเครื่องไปแล้ว ยังอยู่บน cloud">☁️ ดึงบิลย้อนหลัง${CLOUD.archCount()?(' ('+CLOUD.archCount()+')'):''}</button>
         <button class="sub-tab" style="margin:0;background:#1D6F42;color:#fff;border-color:#1D6F42" onclick="HISTORY.exportXlsx()" title="ส่งออกบิลตามที่กรองอยู่ (ช่วงวัน · วิธีชำระ · ค้นหา)">⬇️ Export Excel (ส่งบัญชี)</button>
+        <button class="sub-tab" style="margin:0;background:#185fa5;color:#fff;border-color:#185fa5" onclick="HISTORY.exportForm()" title="1 แถว = 1 เมนู · คอลัมน์ตามฟอร์มรายงานสรุปยอดขายของบัญชี · เฉพาะบิลที่ชำระแล้ว">📑 รายงานสรุปยอดขาย (ฟอร์มบัญชี)</button>
         <div class="sub-tabs" style="margin:0">
           <button class="sub-tab ${pay==='all'?'active':''}" onclick="HISTORY.setPay('all')">ทั้งหมด (${allN})</button>
           ${Object.keys(PM).map(k=>{ const c=sum[k]; if(!c&&pay!==k) return '';
@@ -7941,7 +7993,7 @@ const HISTORY = (()=>{
         ${Object.keys(PM).filter(k=>sum[k]).map(k=>`<div class="stat-card"><div class="lbl">${PM[k][0]} ${PM[k][1]}</div><div class="val" style="color:${PM[k][2]}">${STORE.baht(sum[k].v)}</div><div style="font-size:12px;color:var(--muted)">${sum[k].n} บิล</div></div>`).join('')}
       </div>
       <table><thead><tr><th>บิล</th><th>เวลา</th><th>ประเภท</th><th>ชำระโดย</th><th>พนักงาน</th><th>ยอด</th><th>เวลาทำ</th><th>สถานะ</th><th></th></tr></thead><tbody>
-      ${orders.length?orders.map(o=>`<tr>
+      ${orders.length?orders.map(o=>{ try{ return `<tr>
         <td><b>${esc(o.no)}</b>${o.table?'<br><small>โต๊ะ '+esc(o.table)+'</small>':''}</td>
         <td>${new Date(o.createdAt).toLocaleString('th-TH')}</td>
         <td>${esc(otypeName(o.type))}</td>
@@ -7954,7 +8006,7 @@ const HISTORY = (()=>{
           <button class="sub-tab" onclick="HISTORY.receipt('${o.id}')">🧾 ใบเสร็จ</button>
           ${isPaidOrder(o)?`<button class="sub-tab" onclick="HISTORY.changePay('${o.id}')">💳 เปลี่ยนวิธีชำระ</button>`:''}
           ${o.status!=='void'?`<button class="sub-tab" style="color:var(--danger)" onclick="HISTORY.voidIt('${o.id}')">ยกเลิก/คืนเงิน</button>`:''}
-        </td></tr>`).join(''):'<tr><td colspan="9"><div class="empty">ไม่มีบิล</div></td></tr>'}
+        </td></tr>`; }catch(e){ return '<tr><td colspan="9" style="color:var(--danger)">⚠️ บิล '+esc(o&&o.no)+' แสดงไม่ได้: '+esc(e&&e.message)+'</td></tr>'; } }).join(''):'<tr><td colspan="9"><div class="empty">ไม่มีบิล</div></td></tr>'}
       </tbody></table>`;
   }
   function setPeriod(p){ period=p; needRange(p,cFrom,cTo,render); }
@@ -8010,7 +8062,7 @@ const HISTORY = (()=>{
       UI.toast('บิล '+o.no+': '+payLabel(from)+' → '+payLabel(m)+' แล้ว','ok');
     },'void');
   }
-  return {changePay,changePayTo,exportXlsx,render,setPeriod,setPay,setCustom,search,loadArchive,reload,receipt,voidIt};
+  return {changePay,changePayTo,exportXlsx,exportForm,render,setPeriod,setPay,setCustom,search,loadArchive,reload,receipt,voidIt};
 })();
 
 /* ============================================================
@@ -10012,7 +10064,7 @@ const SETTINGS = (()=>{
       + '</div>';
 
     $('#setPanel').innerHTML=`
-      <div class="panel-head"><h2>🔧 ตั้งค่าระบบ</h2><span style="margin-left:auto;font-size:12px;color:var(--muted)">build v12.59</span></div>
+      <div class="panel-head"><h2>🔧 ตั้งค่าระบบ</h2><span style="margin-left:auto;font-size:12px;color:var(--muted)">build v12.60</span></div>
       <div class="row2">
         <div style="background:var(--surface);padding:20px;border-radius:var(--r-card);box-shadow:var(--shadow)">
           <h3 style="margin-bottom:14px;font-size:16px">ข้อมูลร้าน</h3>
@@ -10258,7 +10310,7 @@ const SETTINGS = (()=>{
           <input type="file" id="restoreFile" accept=".json" style="display:none" onchange="SETTINGS.restore(this)">
           <button class="add-fab" style="background:var(--danger)" onclick="SETTINGS.confirmReset()">🗑️ ล้างข้อมูลทั้งหมด</button>
         </div>
-        <p style="color:var(--muted);font-size:12px;margin-top:10px">เวอร์ชัน 2.6 (build v12.59) · ข้อมูลเก็บในเครื่องนี้ (localStorage) · สำรองไฟล์ไว้สม่ำเสมอ</p>
+        <p style="color:var(--muted);font-size:12px;margin-top:10px">เวอร์ชัน 2.6 (build v12.60) · ข้อมูลเก็บในเครื่องนี้ (localStorage) · สำรองไฟล์ไว้สม่ำเสมอ</p>
       </div>`;
   }
   function save(){
@@ -12126,16 +12178,19 @@ const CLOUD = (()=>{
   function hasShopCol(){ return shopCol; }
   const rowOf=(o,uat)=> shopCol ? {id:o.id,data:o,updated_at:uat,shop_id:SID()} : {id:o.id,data:o,updated_at:uat};
   // select ที่กรองตามร้าน — ถ้า DB ยังไม่มีคอลัมน์ จะถอยไปแบบไม่กรองอัตโนมัติ
-  async function selShop(table,cols,tweak){
+  async function selShop(table,cols,tweak,opt){
     // ⭐ v11.2 ดึงทีละหน้า (Supabase ตัดผลที่ 1000 แถวแบบเงียบ ๆ -> ข้อมูล/รายงานย้อนหลังขาดโดยไม่มี error)
     const PAGE=1000, MAXP=60;
     const build=(p)=>{ let q=client.from(table).select(cols); if(shopCol) q=q.eq('shop_id',SID()); if(tweak) q=tweak(q); return q.order('id',{ascending:true}).range(p*PAGE,p*PAGE+PAGE-1); };
-    let r=await build(0);
-    if(r&&r.error&&noCol(r.error)&&shopCol){ shopCol=false; console.warn('ยังไม่มีคอลัมน์ shop_id — ทำงานแบบไม่แยกร้านไปก่อน'); r=await build(0); }
+    const TO=(opt&&opt.timeout)||0, onPage=(opt&&opt.onPage)||null;
+    const run=p=>TO?Promise.race([build(p),new Promise(res=>setTimeout(()=>res({data:null,error:{message:'cloud ไม่ตอบภายใน '+Math.round(TO/1000)+' วินาที (ชุดที่ '+(p+1)+')'}}),TO))]):build(p);
+    let r=await run(0);
+    if(r&&r.error&&noCol(r.error)&&shopCol){ shopCol=false; console.warn('ยังไม่มีคอลัมน์ shop_id — ทำงานแบบไม่แยกร้านไปก่อน'); r=await run(0); }
+    if(onPage&&r&&r.data) try{ onPage(r.data.length); }catch(e){}
     if(!r||r.error||!r.data||r.data.length<PAGE) return r;
     let all=r.data.slice();
-    for(let p=1;p<MAXP;p++){ const x=await build(p); if(!x||x.error){ return {data:null,error:(x&&x.error)||{message:'page fail'}}; }   // หน้าใดพัง = ถือว่าทั้งก้อนพัง (ห้ามคืนข้อมูลครึ่งเดียว)
-      all=all.concat(x.data||[]); if(!x.data||x.data.length<PAGE) break; }
+    for(let p=1;p<MAXP;p++){ const x=await run(p); if(!x||x.error){ return {data:null,error:(x&&x.error)||{message:'page fail'}}; }   // หน้าใดพัง = ถือว่าทั้งก้อนพัง (ห้ามคืนข้อมูลครึ่งเดียว)
+      all=all.concat(x.data||[]); if(onPage) try{ onPage(all.length); }catch(e){} if(!x.data||x.data.length<PAGE) break; }
     return {data:all,error:null};
   }
   // สำหรับ view (menu_public/branch_public) — ไม่ไปปิดโหมดแยกร้านทั้งระบบถ้า view ไม่มีคอลัมน์
@@ -12523,16 +12578,18 @@ const CLOUD = (()=>{
   async function fetchArchive(fromMs,toMs){
     if(status!=='online'||!client) return {ok:false,msg:'ยังไม่ออนไลน์'};
     try{
-      const tw=q=>q.gte('updated_at',Math.max(0,fromMs-86400000));
+      const tw=q=>q.gte('updated_at',Math.max(0,fromMs-86400000)), _aOpt={timeout:40000,onPage:n=>archProg(n)};
+      archProg(0);
       let r=null, lite=false;
-      if(_lite!==false){ r=await selShop('orders_lite','data,updated_at',tw);
+      if(_lite!==false){ r=await selShop('orders_lite','data,updated_at',tw,_aOpt);
         if(r&&r.error&&/orders_lite|PGRST205|42P01|schema cache|does not exist/i.test(String(r.error.message||'')+' '+String(r.error.code||''))){ _lite=false; r=null; }
         else if(r&&!r.error){ _lite=true; lite=true; } }
-      if(!r) r=await selShop('orders','data,updated_at',tw);
+      if(!r) r=await selShop('orders','data,updated_at',tw,_aOpt);
       if(r.error||!r.data) return {ok:false,msg:(r.error&&r.error.message)||'ดึงไม่สำเร็จ'};
       const D=STORE.get(), arr=D.orders||(D.orders=[]);
       const have=new Set(arr.map(x=>x.id)); let n=0;
-      r.data.forEach(row=>{ const o=cleanIn('orders',row.data); if(!o||have.has(o.id)) return;
+      archProg(r.data.length,1);
+      r.data.forEach(row=>{ let o=null; try{ o=cleanIn('orders',row.data); }catch(e){ o=null; } if(!o||have.has(o.id)) return;
         const c=o.createdAt||0; if(c<fromMs||c>toMs) return;
         o._uat=row.updated_at||0; o._arch=1; if(lite&&!o.slipImg) o._strip=1;   // ไม่มีรูปสลิปมาด้วย -> ถ้าแก้บิลนี้ pushOrder จะดึงรูปเดิมจาก cloud มาใส่ก่อน (ไม่ทับรูปจริง)
         arr.push(o); n++; });      // _arch = ชั่วคราว ไม่เซฟ
