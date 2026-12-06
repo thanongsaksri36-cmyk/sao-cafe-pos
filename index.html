@@ -7891,7 +7891,7 @@ const HISTORY = (()=>{
     return orders.slice().sort((a,b)=>a.createdAt-b.createdAt); }
   // ⭐ v12.58 Export Excel ส่งบัญชี — ชีต "บิล" + ชีต "รายการสินค้า"
   function exportXlsx(){
-    const L=curList(); if(!L.length){ UI.toast('ไม่มีบิลในช่วงนี้','err'); return; }
+    const L=curList().filter(o=>!o.merged); if(!L.length){ UI.toast('ไม่มีบิลในช่วงนี้','err'); return; }   // ⭐ v12.61 ไม่เอาบิลที่ปิดรวมแล้ว
     const bt=v=>Math.round(+v||0)/100, p2=n=>String(n).padStart(2,'0');
     const ts=o=>(isPaidOrder(o)&&o.paidAt)||o.createdAt;
     const dTxt=t=>{ const d=new Date(t); return p2(d.getDate())+'/'+p2(d.getMonth()+1)+'/'+(d.getFullYear()+543); }, tTxt=t=>{ const d=new Date(t); return p2(d.getHours())+':'+p2(d.getMinutes()); };
@@ -7914,7 +7914,7 @@ const HISTORY = (()=>{
     const icols=[['วันที่','t'],['เลขบิล','t'],['เลขที่ใบเสร็จ','t'],['สินค้า','t'],['ตัวเลือก','t'],['จำนวน','n'],['ราคา/หน่วย','b'],['รวม','b'],['ชำระโดย','t']];
     const m=STORE.binfo(), pTxt=period==='custom'&&cFrom&&cTo?(cFrom+' ถึง '+cTo):({today:'วันนี้',week:'7 วันล่าสุด',all:'ทั้งหมด'})[period]||period;
     const fl=(pay==='all'?'ทุกวิธีชำระ':((PM[pay]||[])[1]||pay))+(q?' · ค้นหา "'+q+'"':'');
-    const head=['ประวัติบิล — สำหรับส่งบัญชี',(m.legalName?m.legalName+' · ':'')+(m.shopName||'')+' '+(m.branchName||'')+(m.taxId?' · เลขผู้เสียภาษี '+m.taxId:''),'ช่วงเวลา: '+pTxt+' · '+fl+' · ออกรายงาน '+new Date().toLocaleString('th-TH')];
+    const head=['ประวัติบิล — สำหรับส่งบัญชี',(m.legalName?m.legalName+' · ':'')+(m.shopName||'')+' '+(m.branchName||'')+(m.taxId?' · เลขผู้เสียภาษี '+m.taxId:''),'ช่วงเวลา: '+pTxt+' · '+fl+' · ออกรายงาน '+new Date().toLocaleString('th-TH')+' · ไม่รวมบิลที่ถูกปิดรวมเข้าบิลอื่น (รายการอยู่ในบิลที่จ่ายจริงแล้ว)'];
     const stamp=new Date().toISOString().slice(0,10);
     REPORT.xlsxSheets([{name:'บิล',head,cols,rows,total},{name:'รายการสินค้า',head:[head[0]+' (รายการสินค้า เฉพาะบิลสำเร็จ)',head[1],head[2]],cols:icols,rows:irows,
       total:['รวม','','','','',irows.reduce((x,r)=>x+r[5],0),'',Math.round(irows.reduce((x,r)=>x+r[7]*100,0))/100,'']}],'SAO_ประวัติบิล_'+(m.branchName||'')+'_'+stamp);
@@ -10064,7 +10064,7 @@ const SETTINGS = (()=>{
       + '</div>';
 
     $('#setPanel').innerHTML=`
-      <div class="panel-head"><h2>🔧 ตั้งค่าระบบ</h2><span style="margin-left:auto;font-size:12px;color:var(--muted)">build v12.60</span></div>
+      <div class="panel-head"><h2>🔧 ตั้งค่าระบบ</h2><span style="margin-left:auto;font-size:12px;color:var(--muted)">build v12.61</span></div>
       <div class="row2">
         <div style="background:var(--surface);padding:20px;border-radius:var(--r-card);box-shadow:var(--shadow)">
           <h3 style="margin-bottom:14px;font-size:16px">ข้อมูลร้าน</h3>
@@ -10310,7 +10310,7 @@ const SETTINGS = (()=>{
           <input type="file" id="restoreFile" accept=".json" style="display:none" onchange="SETTINGS.restore(this)">
           <button class="add-fab" style="background:var(--danger)" onclick="SETTINGS.confirmReset()">🗑️ ล้างข้อมูลทั้งหมด</button>
         </div>
-        <p style="color:var(--muted);font-size:12px;margin-top:10px">เวอร์ชัน 2.6 (build v12.60) · ข้อมูลเก็บในเครื่องนี้ (localStorage) · สำรองไฟล์ไว้สม่ำเสมอ</p>
+        <p style="color:var(--muted);font-size:12px;margin-top:10px">เวอร์ชัน 2.6 (build v12.61) · ข้อมูลเก็บในเครื่องนี้ (localStorage) · สำรองไฟล์ไว้สม่ำเสมอ</p>
       </div>`;
   }
   function save(){
