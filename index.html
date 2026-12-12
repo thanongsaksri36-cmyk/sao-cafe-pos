@@ -3365,22 +3365,31 @@ const STORE = (()=>{
     const imgs=(D.products||[]).filter(p=>p.img&&String(p.img).length>200);
     const _ext=IMG.ready()?' · เก็บนอกพื้นที่หลักแล้ว (ไม่นับในแถบด้านบน)':'';
     out.push({k:'รูปเมนู'+_ext, b:imgs.reduce((a,p)=>a+String(p.img).length*2,0), n:imgs.length, act:'zip'});
-    out.push({k:'บิลขาย', b:sz(D.orders), n:(D.orders||[]).length, act:'orders'});
+    { const _ow=(D.orders||[]).filter(o=>!o._arch);                // ⭐ v12.64 นับเฉพาะบิลที่เซฟในเครื่องจริง
+      out.push({k:'บิลขาย (เก็บในเครื่อง)', b:sz(_ow), n:_ow.length, act:'orders'}); }
     out.push({k:'ความเคลื่อนไหวสต็อก', b:sz(D.stockmoves), n:(D.stockmoves||[]).length, act:'moves'});
-    out.push({k:'สลิปโอนเงิน'+_ext, b:(D.orders||[]).reduce((a,o)=>a+(o.slipImg?String(o.slipImg).length*2:0),0),
-              n:(D.orders||[]).filter(o=>o.slipImg).length, act:'zipslip'});
+    out.push({k:'สลิปโอนเงิน'+_ext, b:(D.orders||[]).filter(o=>!o._arch).reduce((a,o)=>a+(o.slipImg?String(o.slipImg).length*2:0),0),
+              n:(D.orders||[]).filter(o=>o.slipImg&&!o._arch).length, act:'zipslip'});
     { const lg=(D.branches||[]).reduce((a,b)=>a+(b.logo?String(b.logo).length*2:0),0)+((D.meta||{}).logo?String(D.meta.logo).length*2:0);
       const nlg=(D.branches||[]).filter(b=>b.logo).length+((D.meta||{}).logo?1:0);
       out.push({k:'โลโก้ร้าน/สาขา', b:lg, n:nlg, act:''}); }
     out.push({k:'เมนู+วัตถุดิบ+อื่น ๆ', b:sz(D.products)-out[0].b+sz(D.ingredients)+sz(D.branches)+sz(D.staff)+sz(D.cashlog)+sz(D.shifts), n:0, act:''});
     return out.filter(x=>x.b>0).sort((a,b)=>b.b-a.b);
   }
+  // ⭐ v12.64 ขนาดจริงของแต่ละก้อนในพื้นที่เครื่อง (ตัวเดียวกับที่แถบด้านบนนับ)
+  function storageKeys(){
+    const out=[];
+    try{ for(const k in localStorage){ if(!Object.prototype.hasOwnProperty.call(localStorage,k)) continue;
+      out.push({k, b:((localStorage[k]||'').length+k.length)*2}); } }catch(e){}
+    return out.sort((a,b)=>b.b-a.b);
+  }
+  function mainKey(){ return KEY; }
   // ล้างของจริง — บิล/สต็อก/สลิป ยังอยู่บน cloud ครบ ลบเฉพาะในเครื่อง
   function purge(kind, days){
     const D=DB; const cut=Date.now()-(days||30)*86400000; let freed=0, n=0;
     const len=o=>{ try{ return JSON.stringify(o).length*2; }catch(e){ return 0; } };
     if(kind==='orders'){
-      const keep=[]; (D.orders||[]).forEach(o=>{ if((o.createdAt||0)>=cut || o.payStatus==='open' || o.status==='preparing'){ keep.push(o); } else { freed+=len(o); n++; } });
+      const keep=[]; (D.orders||[]).forEach(o=>{ if(o._arch || o._q || (o.createdAt||0)>=cut || o.payStatus==='open' || o.status==='preparing' || o.status==='ready'){ keep.push(o); } else { freed+=len(o); n++; } });
       D.orders=keep;
     } else if(kind==='moves'){
       const keep=[]; (D.stockmoves||[]).forEach(o=>{ if((o.at||o.createdAt||0)>=cut){ keep.push(o); } else { freed+=len(o); n++; } });
@@ -3749,7 +3758,7 @@ const STORE = (()=>{
     return m ? m.id : ((bs[0]&&bs[0].id)||'BR-001');
   }
   function atHQ(){ return bid()===hqBid(); }
-  return {load,hydrate,saveAsync,importRaw,imgReady:()=>IMG.ready(),imgCount:()=>IMG.count(),save,reset,hardReset,get,find,uuid,now,baht,toSatang,seed,bid,setBid,curBranch,scoped,stampBranches,cloneBranch,bcounter,deviceTag,binfo,storageInfo,shopId,setShopId,setShopOverride,newShopId,hqBid,atHQ,storageBreak,purge,purgedOrdersAt,shrink,keepDays,keepFrom,autoPurgeOrders,dropSeed,ensureHQ:()=>ensureHQ(DB)};
+  return {storageKeys,mainKey,load,hydrate,saveAsync,importRaw,imgReady:()=>IMG.ready(),imgCount:()=>IMG.count(),save,reset,hardReset,get,find,uuid,now,baht,toSatang,seed,bid,setBid,curBranch,scoped,stampBranches,cloneBranch,bcounter,deviceTag,binfo,storageInfo,shopId,setShopId,setShopOverride,newShopId,hqBid,atHQ,storageBreak,purge,purgedOrdersAt,shrink,keepDays,keepFrom,autoPurgeOrders,dropSeed,ensureHQ:()=>ensureHQ(DB)};
 })();
 
 /* ============================================================
@@ -10065,7 +10074,7 @@ const SETTINGS = (()=>{
       + '</div>';
 
     $('#setPanel').innerHTML=`
-      <div class="panel-head"><h2>🔧 ตั้งค่าระบบ</h2><span style="margin-left:auto;font-size:12px;color:var(--muted)">build v12.63</span></div>
+      <div class="panel-head"><h2>🔧 ตั้งค่าระบบ</h2><span style="margin-left:auto;font-size:12px;color:var(--muted)">build v12.64</span></div>
       <div class="row2">
         <div style="background:var(--surface);padding:20px;border-radius:var(--r-card);box-shadow:var(--shadow)">
           <h3 style="margin-bottom:14px;font-size:16px">ข้อมูลร้าน</h3>
@@ -10311,7 +10320,7 @@ const SETTINGS = (()=>{
           <input type="file" id="restoreFile" accept=".json" style="display:none" onchange="SETTINGS.restore(this)">
           <button class="add-fab" style="background:var(--danger)" onclick="SETTINGS.confirmReset()">🗑️ ล้างข้อมูลทั้งหมด</button>
         </div>
-        <p style="color:var(--muted);font-size:12px;margin-top:10px">เวอร์ชัน 2.6 (build v12.63) · ข้อมูลเก็บในเครื่องนี้ (localStorage) · สำรองไฟล์ไว้สม่ำเสมอ</p>
+        <p style="color:var(--muted);font-size:12px;margin-top:10px">เวอร์ชัน 2.6 (build v12.64) · ข้อมูลเก็บในเครื่องนี้ (localStorage) · สำรองไฟล์ไว้สม่ำเสมอ</p>
       </div>`;
   }
   function save(){
@@ -10368,7 +10377,7 @@ const SETTINGS = (()=>{
     const row=(x)=>{
       const mb=(x.b/1048576).toFixed(2);
       const B=(fn,txt,cls)=>'<button class="'+(cls||'btn-gold')+'" style="padding:6px 10px;font-size:12px;white-space:nowrap" onclick="'+fn+'">'+txt+'</button>';
-      const btn = x.act==='orders'  ? B("SETTINGS.doPurge('orders',30)",'🗑️ ล้างเก่ากว่า 30 วัน')
+      const btn = x.act==='orders'  ? B("SETTINGS.doPurge('orders',7)",'🗑️ ล้างเก่ากว่า 7 วัน')
               : x.act==='moves'   ? B("SETTINGS.doPurge('moves',30)",'🗑️ ล้างเก่ากว่า 30 วัน')
               : x.act==='zip'     ? B("SETTINGS.shrinkImgs('menu')",'🗜️ บีบอัดรูป')
               : x.act==='zipslip' ? B("SETTINGS.shrinkImgs('slip')",'🗜️ บีบอัดสลิป')+B("SETTINGS.doPurge('slip',7)",'🗑️ ลบเก่ากว่า 7 วัน','btn-ghost') : '';
@@ -10386,6 +10395,7 @@ const SETTINGS = (()=>{
           '<div style="height:100%;width:'+Math.min(100,inf.pct)+'%;background:'+col+'"></div></div>'+
         (inf.pct>=90?'<p style="color:#C0392B;font-size:13px;font-weight:600;margin-bottom:10px">⚠️ เต็มแล้ว — บิลใหม่อาจบันทึกไม่ลง ล้างด่วน</p>':'')+
         br.map(row).join('')+
+        lsRows()+
         '<p style="font-size:12px;color:var(--muted);margin-top:12px;line-height:1.7">'+
         '🗜️ <b>บีบอัด</b> = ย่อรูปให้เล็กลง ~80% ภาพยังอยู่ ปลอดภัยที่สุด แนะนำทำก่อน<br>'+
         '🗑️ <b>ล้าง</b> = ลบสำเนาในเครื่อง — <b>ตัวจริงยังอยู่ครบบน cloud</b><br>'+
@@ -10394,6 +10404,35 @@ const SETTINGS = (()=>{
       '</div>'+
       '<div class="modal-f"><button class="btn-ghost" onclick="UI.close(\'genOverlay\')">ปิด</button></div>';
     UI.open('genOverlay');
+  }
+  // ⭐ v12.64 ก้อนข้อมูลจริงในเครื่อง — ให้เห็นว่าอะไรกินพื้นที่ (แถบด้านบนนับจากตรงนี้)
+  const LS_LBL=()=>{ const m=STORE.mainKey(); const o={}; o[m]='ข้อมูลหลักของ POS (เมนู บิล กะ ฯลฯ)'; o[m+'_corrupt']='สำเนาข้อมูลเสียที่เก็บไว้กู้ (เคยเปิดเครื่องแล้วข้อมูลอ่านไม่ได้)';
+    o['saocafe_syncq']='คิวรอส่งขึ้น cloud'; o['saocafe_syncq_dead']='รายการที่ส่งขึ้น cloud ไม่สำเร็จ'; o['saocafe_errlog']='บันทึกข้อผิดพลาด'; o['saocafe_printlog']='บันทึกการพิมพ์'; return o; };
+  const LS_DROP=k=>k===STORE.mainKey()+'_corrupt'||k==='saocafe_errlog'||k==='saocafe_printlog';
+  function lsRows(){
+    const ks=STORE.storageKeys().filter(x=>x.b>=20480); if(!ks.length) return '';
+    const L=LS_LBL();
+    return '<div style="margin-top:14px;font-weight:700">📦 ที่เก็บจริงในเครื่อง <small style="color:var(--muted);font-weight:400">(แถบด้านบนนับจากตรงนี้)</small></div>'+
+      ks.map(x=>{ const ka=esc(x.k).replace(/'/g,'');
+        const btn=LS_DROP(x.k)?('<button class="btn-ghost" style="padding:6px 10px;font-size:12px;white-space:nowrap" onclick="SETTINGS.lsSave(\''+ka+'\')">⬇️ เก็บไฟล์</button>'+
+                                '<button class="btn-gold" style="padding:6px 10px;font-size:12px;white-space:nowrap" onclick="SETTINGS.lsDrop(\''+ka+'\')">🗑️ ลบ</button>'):'';
+        return '<div style="display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--line);font-size:13px">'+
+          '<span style="flex:1">'+esc(L[x.k]||x.k)+(L[x.k]?' <small style="color:var(--muted)">'+esc(x.k)+'</small>':'')+'</span>'+
+          '<span style="width:66px;text-align:right;font-variant-numeric:tabular-nums">'+(x.b/1048576).toFixed(2)+' MB</span>'+btn+'</div>'; }).join('');
+  }
+  function lsSave(k){
+    if(!LS_DROP(k)) return;
+    try{ const v=localStorage.getItem(k)||''; const a=document.createElement('a');
+      a.href=URL.createObjectURL(new Blob([v],{type:'application/json'})); a.download=k+'_'+new Date().toISOString().slice(0,10)+'.json';
+      document.body.appendChild(a); a.click(); setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); },1500);
+      UI.toast('ดาวน์โหลดแล้ว — เก็บไฟล์ไว้ก่อน แล้วค่อยกดลบ','ok'); }catch(e){ UI.toast('ดาวน์โหลดไม่สำเร็จ','err'); }
+  }
+  function lsDrop(k){
+    if(!LS_DROP(k)) return;
+    const L=LS_LBL();
+    UI.confirm2('ลบ "'+(L[k]||k)+'"?',
+      (k.endsWith('_corrupt')?'ก้อนนี้เป็นสำเนาข้อมูลเก่าที่เคยอ่านไม่ได้ ระบบไม่ได้ใช้งาน\nแนะนำกด ⬇️ เก็บไฟล์ ไว้ก่อนลบ\n\n':'')+'ข้อมูลหลักของ POS และบิลบน cloud ไม่ถูกแตะ',
+      ()=>{ try{ localStorage.removeItem(k); }catch(e){} UI.toast('ลบแล้ว','ok'); setTimeout(cleanup,200); });
   }
   // บีบอัดรูป — ของใหม่เล็กกว่า ใช้แทนของเดิม แล้วอัปขึ้น cloud ได้ปลอดภัย
   async function shrinkImgs(what){
@@ -10771,7 +10810,7 @@ const SETTINGS = (()=>{
       else UI.toast('ยกเลิก — คำยืนยันไม่ถูกต้อง','err');
     });
   }
-  return {pickBanner,clearBanner,render,save,downloadBat,changeShop,copyShop,copyShopLink,branchLink,featPick,featSave,eyeTg,copyText,cleanup,doPurge,shrinkImgs,queueInfo,queueRetry,queueClear,backup,restore,applyTheme,applyBrandColor,colorPresets,pickColor,applyCustomColor,resetColor,uploadQr,removeQr,confirmReset,testPrint,testKitchen,gapSet,printDiag,fixPrint,useGlobalBrand,toggleKey,pickLogo,clearLogo,cloudSignIn,cloudSignOut};
+  return {pickBanner,clearBanner,render,save,downloadBat,changeShop,copyShop,copyShopLink,branchLink,featPick,featSave,eyeTg,copyText,cleanup,doPurge,shrinkImgs,lsSave,lsDrop,queueInfo,queueRetry,queueClear,backup,restore,applyTheme,applyBrandColor,colorPresets,pickColor,applyCustomColor,resetColor,uploadQr,removeQr,confirmReset,testPrint,testKitchen,gapSet,printDiag,fixPrint,useGlobalBrand,toggleKey,pickLogo,clearLogo,cloudSignIn,cloudSignOut};
 })();
 
 /* ============================================================
