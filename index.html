@@ -3187,6 +3187,10 @@ const otypeName=(k)=> (otype(k)||{}).t || k || '';           // ชื่อเ�
 const otypeShort=(k)=> (otype(k)||{}).s || k || '';          // ชื่อสั้น (จอครัว)
 const otypeList=()=> ORDER_TYPES.filter(t=>!t.legacy);       // ที่ให้เลือกตอนขาย
 const isDelivery=(k)=> ['grab','lineman','shopee','delivery'].includes(k);
+// ⭐ v12.66 หัวบิล: ออเดอร์เดลิเวอรี่ที่มีเลขจากแอป -> เลขแอปตัวใหญ่สุด + เลขบิลร้านตัวเล็กลง
+const rcNoHead=(o)=> (o&&o.dlvRef)
+  ? `<div style="font-size:1.2em;font-weight:800;margin-top:2px">${esc(otypeName(o.type))} เลขออเดอร์</div><div style="font-size:2.1em;font-weight:900;line-height:1.1;letter-spacing:.5px;margin:1px 0 2px;word-break:break-all">${esc(o.dlvRef)}</div><div style="font-size:1em;font-weight:700;margin-bottom:3px">บิลร้าน ${esc(o.no)}</div>`
+  : `<div style="font-size:1.9em;font-weight:900;line-height:1.15;letter-spacing:.5px;margin:2px 0 3px">${esc(o&&o.no)}</div>`;
 // ⭐ v12.44 โปรประจำเดือน "แก้วที่ 2 ราคาพิเศษ" — ตั้งครั้งเดียวที่สาขา (branch.p2) ระบบคิดเองทั้งหน้าร้าน + ลูกค้าสแกนสั่ง
 //   นับเฉพาะเมนูที่ร้านเลือก · เรียงราคาแพง→ถูก แก้วที่ 2,4,6… เหลือราคาโปร · ท็อปปิ้ง/ตัวเลือก/แบบปั่น คิดราคาเต็ม
 //   ไม่จำกัดคู่ · ไม่ใช้กับ Grab/LINE MAN/Shopee · ใส่ส่วนลดอื่นในบิล = แทนโปรนี้ (ไม่รวมกัน)
@@ -4114,7 +4118,7 @@ const NAV = (()=>{
    3-4. POS — menu, cart, modifiers, hold/resume, split, void
    ============================================================ */
 const POS = (()=>{
-  let cat='featured', cart=[], orderType='dine-in', discount=null, member=null, q='', orderNo=null, table=null, tabCtx=null;   // ⭐ v12.0 tabCtx = กำลังปิดบิลโต๊ะ (รวมบิลค้างของโต๊ะ)
+  let dref='', cat='featured', cart=[], orderType='dine-in', discount=null, member=null, q='', orderNo=null, table=null, tabCtx=null;   // ⭐ v12.0 tabCtx = กำลังปิดบิลโต๊ะ (รวมบิลค้างของโต๊ะ)
   const types=otypeList();
 
   function render(){
@@ -4123,13 +4127,16 @@ const POS = (()=>{
     if(!orderNo) newOrderNo(); else { const _on=$('#orderNo'); if(_on) _on.textContent=orderNo; }
   }
   // เซฟตะกร้าที่กำลังทำลง localStorage (กันรีเฟรช/ปิดพลาด แล้วของหาย)
-  function persistCart(){ try{ localStorage.setItem('saocafe_cart',JSON.stringify({cart,orderType,discount,member,table,orderNo,tabCtx})); }catch(e){} }
-  function restoreCart(){ if(cart.length) return; try{ const r=localStorage.getItem('saocafe_cart'); if(r){ const d=JSON.parse(r); if(d&&d.cart&&d.cart.length){ cart=d.cart; orderType=d.orderType||'dine-in'; discount=d.discount||null; member=d.member||null; table=d.table||null; orderNo=d.orderNo||null; tabCtx=d.tabCtx||null; } } }catch(e){} }
+  function persistCart(){ try{ localStorage.setItem('saocafe_cart',JSON.stringify({cart,orderType,discount,member,table,orderNo,tabCtx,dref})); }catch(e){} }
+  function restoreCart(){ if(cart.length) return; try{ const r=localStorage.getItem('saocafe_cart'); if(r){ const d=JSON.parse(r); if(d&&d.cart&&d.cart.length){ cart=d.cart; orderType=d.orderType||'dine-in'; discount=d.discount||null; member=d.member||null; table=d.table||null; orderNo=d.orderNo||null; tabCtx=d.tabCtx||null; dref=d.dref||''; } } }catch(e){} }
   function hasCart(){ return cart.length>0; }
   function newOrderNo(){ orderNo='#'+STORE.deviceTag()+'-'+String(STORE.bcounter().orderNo).padStart(3,'0'); $('#orderNo').textContent=orderNo; }
   function renderTypes(){
     $('#otype').innerHTML=types.map(t=>`<button class="${t.k===orderType?'active':''}" onclick="POS.setType('${t.k}')">${t.t}</button>`).join('');
-    $('#orderType').textContent=(types.find(t=>t.k===orderType)||{}).t;
+    { const _ot=$('#orderType'), _tn=(types.find(t=>t.k===orderType)||{}).t||'';   // ⭐ v12.66 เดลิเวอรี่โชว์เลขออเดอร์จากแอป (แตะเพื่อแก้)
+      if(!isDelivery(orderType)) _ot.textContent=_tn;
+      else _ot.innerHTML=esc(_tn)+'<br>'+(dref?`<b style="font-size:15px;cursor:pointer;color:var(--gold)" onclick="POS.askRef()" title="แตะเพื่อแก้">${esc(dref)} ✏️</b>`
+        :'<b style="font-size:13px;cursor:pointer;color:#e74c3c" onclick="POS.askRef()">⚠️ ใส่เลขออเดอร์</b>'); }
     const chip=$('#tableChip');
     const _ca=$('#cartActions');
     if(chip){ if(orderType==='dine-in'){ chip.style.display='flex'; chip.innerHTML='🪑 '+(table?('โต๊ะ '+esc(table)):'เลือกโต๊ะ'); chip.className='btn ca-table '+(table?'btn-gold':'btn-ghost'); if(_ca)_ca.classList.add('has-table'); } else { chip.style.display='none'; table=null; if(_ca)_ca.classList.remove('has-table'); } }
@@ -4147,7 +4154,20 @@ const POS = (()=>{
   }
   function setTable(t){ if(tabCtx){ UI.toast('กำลังปิดบิลโต๊ะ '+tabCtx.table+' — เปลี่ยนโต๊ะไม่ได้','err'); UI.close('genOverlay'); return; } table=t||null; renderTypes(); UI.close('genOverlay'); }
   function getTable(){ return table; }
-  function setType(k){ if(tabCtx&&k!==(tabCtx.type||'dine-in')){ UI.toast('กำลังปิดบิลโต๊ะ — เปลี่ยนประเภทไม่ได้','err'); return; } orderType=k; renderTypes(); repriceCart(); renderGrid(); }
+  function setType(k){ if(tabCtx&&k!==(tabCtx.type||'dine-in')){ UI.toast('กำลังปิดบิลโต๊ะ — เปลี่ยนประเภทไม่ได้','err'); return; } const _was=orderType; orderType=k; if(k!==_was) dref=''; renderTypes(); repriceCart(); renderGrid(); persistCart();
+    if(isDelivery(k) && !dref) askRef(); }   // ⭐ v12.66 เลือกเดลิเวอรี่ = ถามเลขออเดอร์จากแอปทันที
+  // ⭐ v12.66 เลขออเดอร์จากแอปเดลิเวอรี่ (บังคับก่อนชำระ)
+  function askRef(then){
+    if(!isDelivery(orderType)){ if(then) then(); return; }
+    const nm=otypeName(orderType);
+    UI.ask('🛵 '+nm+' · เลขออเดอร์',[{key:'ref',label:'เลขออเดอร์จากแอป '+nm+' (ต้องใส่)',value:dref,ph:'พิมพ์เลขตามที่ขึ้นในแอป'}],out=>{
+      const v=String((out&&out.ref)||'').replace(/\s+/g,' ').trim().slice(0,40);
+      if(!v){ UI.toast('ต้องใส่เลขออเดอร์ '+nm+' ก่อน','err'); setTimeout(()=>askRef(then),250); return; }
+      dref=v; persistCart(); renderTypes(); if(then) then();
+    });
+    setTimeout(()=>{ const i=$('#ask_ref'); if(i){ i.focus(); i.onkeydown=e=>{ if(e.key==='Enter'){ e.preventDefault(); const b=$('#askOk'); if(b) b.click(); } }; } },60);
+  }
+  function getDref(){ return isDelivery(orderType)?dref:''; }
   // ราคาตามประเภทออเดอร์: ใช้ราคาที่ตั้งเฉพาะ ถ้าไม่ตั้งให้ใช้ราคาหลัก (ทานที่ร้าน)
   function priceOf(p,type){ type=type||orderType; const pr=p.prices&&p.prices[type]; return (pr!=null&&pr!=='')?pr:p.price; }
   // ⭐ ส่วนต่างของแบบเมนู (ปั่น/เย็น) แยกตามช่องทางขายได้ — ไม่ตั้งไว้ = ใช้ค่าปกติ
@@ -4566,13 +4586,13 @@ const POS = (()=>{
   function hold(){
     if(!cart.length){ UI.toast('ไม่มีรายการให้พัก','err'); return; }
     if(tabCtx){ UI.toast('กำลังปิดบิลโต๊ะ — กด "ยกเลิก" ที่แถบปิดบิลแทนการพักบิล','err'); return; }
-    STORE.get().holds.push({id:STORE.uuid(),no:orderNo,cart:JSON.parse(JSON.stringify(cart)),orderType,discount,member,table,at:STORE.now(),branchId:STORE.bid()});
-    STORE.save(); cart=[]; discount=null; member=null; orderNo=null; newOrderNo(); renderCart();
+    STORE.get().holds.push({id:STORE.uuid(),no:orderNo,cart:JSON.parse(JSON.stringify(cart)),orderType,discount,member,table,dref,at:STORE.now(),branchId:STORE.bid()});
+    STORE.save(); cart=[]; discount=null; member=null; orderNo=null; dref=''; newOrderNo(); renderTypes(); renderCart(); persistCart();
     UI.toast('พักบิลแล้ว','ok');
   }
   function renderHolds(){
     const holds=STORE.get().holds.filter(h=>(h.branchId||'BR-001')===STORE.bid());
-    $('#holdBar').innerHTML=holds.map(h=>`<button class="hold-chip" onclick="POS.resume('${h.id}')">⏸ ${esc(h.no)} (${h.cart.reduce((s,c)=>s+c.qty,0)})</button>`).join('');
+    $('#holdBar').innerHTML=holds.map(h=>`<button class="hold-chip" onclick="POS.resume('${h.id}')">⏸ ${esc(h.no)}${h.dref?' · '+esc(h.dref):''} (${h.cart.reduce((s,c)=>s+c.qty,0)})</button>`).join('');
   }
   function resume(id){
     const holds=STORE.get().holds; const h=holds.find(x=>x.id===id); if(!h) return;
@@ -4580,13 +4600,13 @@ const POS = (()=>{
     else doResume(h);
   }
   function doResume(h){
-    cart=h.cart; orderType=h.orderType; discount=h.discount; member=h.member; orderNo=h.no; if(h.table) table=h.table;
+    cart=h.cart; orderType=h.orderType; discount=h.discount; member=h.member; orderNo=h.no; if(h.table) table=h.table; dref=h.dref||'';
     STORE.get().holds=STORE.get().holds.filter(x=>x.id!==h.id); STORE.save();
     $('#orderNo').textContent=orderNo; renderTypes(); renderCart(); UI.toast('เรียกบิล '+h.no,'ok');
   }
   // ---- แยกบิล (split) ----
   function getState(){ return {cart,orderType,discount,member,orderNo,calc}; }
-  function clearAfterPay(){ cart=[]; discount=null; member=null; table=null; orderNo=null; tabCtx=null; try{ persistCart(); }catch(e){} try{ STORE.save(); }catch(e){ SAOERR('clear/save',e); } try{ newOrderNo(); }catch(e){ SAOERR('clear/no',e); } try{ renderTypes(); }catch(e){ SAOERR('clear/types',e); } renderCart(); }   // เลขบิลถูกจองตอนสร้างออเดอร์แล้ว
+  function clearAfterPay(){ cart=[]; discount=null; member=null; table=null; orderNo=null; tabCtx=null; dref=''; try{ persistCart(); }catch(e){} try{ STORE.save(); }catch(e){ SAOERR('clear/save',e); } try{ newOrderNo(); }catch(e){ SAOERR('clear/no',e); } try{ renderTypes(); }catch(e){ SAOERR('clear/types',e); } renderCart(); }   // เลขบิลถูกจองตอนสร้างออเดอร์แล้ว
   function setDiscount(d){ discount=d; renderCart(); }
   // แถบ 🎂 เตือนพนักงาน — โผล่ทันทีที่ผูกสมาชิกที่เข้าเงื่อนไข
   function bdayBanner(){
@@ -4609,7 +4629,7 @@ const POS = (()=>{
   function getMember(){ return member; }
   function getDiscount(){ return discount; }
   function getType(){ return orderType; }
-  return {memConfirm,arrange,arrSave,sendMore,noteLine,loadOrders,startTable,loadTab,cancelTab,sendTab,getTabCtx,totals,render,setType,setCat,search,tap,addToCart,chQty,rmItem,hold,resume,calc,clearAfterPay,priceOf,vDeltaOf,pickTable,setTable,getTable,moreActions,applyCartStyle,
+  return {askRef,getDref,memConfirm,arrange,arrSave,sendMore,noteLine,loadOrders,startTable,loadTab,cancelTab,sendTab,getTabCtx,totals,render,setType,setCat,search,tap,addToCart,chQty,rmItem,hold,resume,calc,clearAfterPay,priceOf,vDeltaOf,pickTable,setTable,getTable,moreActions,applyCartStyle,
           setDiscount,setMember,getCart,getMember,getDiscount,getType,getState,newOrderNo,renderCart,restoreCart,hasCart};
 })();
 
@@ -4818,6 +4838,7 @@ const PAY = (()=>{
         }
       }
     }catch(e){}
+    if(isDelivery(POS.getType()) && !POS.getDref()){ POS.askRef(()=>setTimeout(open,200)); return; }   // ⭐ v12.66 ต้องมีเลขออเดอร์จากแอปก่อน
     if(!SHIFT.gate()) return;
     method='cash'; cashIn=0;
     const total=POS.calc().total;
@@ -4944,7 +4965,7 @@ const PAY = (()=>{
     const _noUse=_src0?_src0.no:_no;   // ⭐ v12.62 (เดิม v12.14 เฉพาะใบเดียว) ปิดบิลค้างทุกแบบใช้เลขบิลค้างใบแรก   // ⭐ v12.14 ปิดบิลใบเดียว (เช่น กลับบ้าน) ใช้เลขเดิม ตรงกับใบรับออเดอร์ที่ลูกค้าถือ
     const order={
       id:STORE.uuid(), no:_noUse, receiptNo:_rno, branchId:STORE.bid(),
-      type:POS.getType(), table:POS.getTable()||'',
+      type:POS.getType(), table:POS.getTable()||'', dlvRef:POS.getDref()||undefined,
       items:JSON.parse(JSON.stringify(cart)).map(it=>{ delete it.tab; return it; }),
       subtotal:s.sub, discount:s.disc, discountLabel:s.dlabel||(discount?discount.label:''), promos:s.promos||[], memberOk:!!s.memOk, vat:s.vat, service:s.service, total:s.total,
       method, paid:method==='cash'?cashIn:(mx?mx.paid:s.total), change:method==='cash'?cashIn-s.total:(mx?mx.change:0), coPay, payRef, payParts:mx?mx.parts:undefined,
@@ -5011,7 +5032,7 @@ const PAY = (()=>{
     $('#genModal').innerHTML=`
       <div class="modal-h"><h3>🧾 ใบเสร็จ</h3><button class="x" onclick="UI.close('genOverlay')">×</button></div>
       <div class="modal-b"><div class="receipt" id="rcptPrint">
-        <div class="rc">${m.logo?`<img src="${m.logo}" style="max-width:60%;max-height:90px;margin:0 auto 4px;display:block">`:''}<div style="font-size:1.9em;font-weight:900;line-height:1.15;letter-spacing:.5px;margin:2px 0 3px">${esc(order.no)}</div><h3>${esc(m.shopName)}</h3><div>${esc(m.branchName)}</div>${m.taxId?`${m.legalName?`<div>${esc(m.legalName)}</div>`:''}<div>เลขผู้เสียภาษี ${esc(m.taxId)} (${esc(taxBrTxt(m.taxBranch))})</div>`:''}${m.address?`<div style="font-size:11px">${esc(m.address)}</div>`:''}<div>${(m.taxId&&m.vatRate>0)?'ใบเสร็จรับเงิน/ใบกำกับภาษีอย่างย่อ':'ใบเสร็จรับเงิน'} #${order.receiptNo}</div></div>
+        <div class="rc">${m.logo?`<img src="${m.logo}" style="max-width:60%;max-height:90px;margin:0 auto 4px;display:block">`:''}${rcNoHead(order)}<h3>${esc(m.shopName)}</h3><div>${esc(m.branchName)}</div>${m.taxId?`${m.legalName?`<div>${esc(m.legalName)}</div>`:''}<div>เลขผู้เสียภาษี ${esc(m.taxId)} (${esc(taxBrTxt(m.taxBranch))})</div>`:''}${m.address?`<div style="font-size:11px">${esc(m.address)}</div>`:''}<div>${(m.taxId&&m.vatRate>0)?'ใบเสร็จรับเงิน/ใบกำกับภาษีอย่างย่อ':'ใบเสร็จรับเงิน'} #${order.receiptNo}</div></div>
         <div class="rdiv"></div>
         <div>${otypeName(order.type)}${order.table?' · โต๊ะ '+esc(order.table):''}</div>
         <div>พนักงาน: ${esc(order.staffName)} · ${new Date(order.createdAt).toLocaleString('th-TH')}</div>
@@ -5274,7 +5295,7 @@ const PAY = (()=>{
     const m=STORE.binfo(), items=order.items||[];
     const rows=items.map(it=>{ const mt=(it.mods||[]).filter(x=>x.name!=='ปกติ').map(x=>x.name).join(', '); return `<tr><td>${esc(it.name)}${mt?'<br><small>+ '+esc(mt)+'</small>':''}${it.note?'<br><small>📝 '+esc(it.note)+'</small>':''}</td><td style="text-align:center">${esc(it.qty)}</td><td style="text-align:right">${STORE.baht((it.base+it.modPrice)*it.qty)}</td></tr>`; }).join('');
     return `<div class="receipt">
-        <div class="rc">${m.logo?`<img src="${m.logo}" style="max-width:60%;max-height:90px;margin:0 auto 4px;display:block">`:''}<div style="font-size:1.9em;font-weight:900;line-height:1.15;letter-spacing:.5px;margin:2px 0 3px">${esc(order.no)}</div><h3>${esc(m.shopName)}</h3><div>${esc(m.branchName)}</div>${m.taxId?`${m.legalName?`<div>${esc(m.legalName)}</div>`:''}<div>เลขผู้เสียภาษี ${esc(m.taxId)} (${esc(taxBrTxt(m.taxBranch))})</div>`:''}${m.address?`<div style="font-size:11px">${esc(m.address)}</div>`:''}<div>${(m.taxId&&m.vatRate>0)?'ใบเสร็จรับเงิน/ใบกำกับภาษีอย่างย่อ':'ใบเสร็จรับเงิน'} #${order.receiptNo}</div></div>
+        <div class="rc">${m.logo?`<img src="${m.logo}" style="max-width:60%;max-height:90px;margin:0 auto 4px;display:block">`:''}${rcNoHead(order)}<h3>${esc(m.shopName)}</h3><div>${esc(m.branchName)}</div>${m.taxId?`${m.legalName?`<div>${esc(m.legalName)}</div>`:''}<div>เลขผู้เสียภาษี ${esc(m.taxId)} (${esc(taxBrTxt(m.taxBranch))})</div>`:''}${m.address?`<div style="font-size:11px">${esc(m.address)}</div>`:''}<div>${(m.taxId&&m.vatRate>0)?'ใบเสร็จรับเงิน/ใบกำกับภาษีอย่างย่อ':'ใบเสร็จรับเงิน'} #${order.receiptNo}</div></div>
         <div class="rdiv"></div>
         <div>${otypeName(order.type)}${order.table?' · โต๊ะ '+esc(order.table):''}</div>
         <div>พนักงาน: ${esc(order.staffName||'')} · ${new Date(order.createdAt).toLocaleString('th-TH')}</div>
@@ -5695,7 +5716,7 @@ const KDS = (()=>{
         return `<div class="kitem ${done?'done':''}" onclick="KDS.toggleItem('${o.id}',${i})"><span class="kq">${esc(it.qty)}×</span><div style="flex:1;min-width:0"><b>${esc(it.name)}</b>${mt?`<div class="kmods">${esc(mt)}</div>`:''}${it.note?`<div class="kmods" style="color:#F0B429;font-weight:700">📝 ${esc(it.note)}</div>`:''}</div><span class="kchk">${done?'✓':''}</span></div>`;
       }).join('');
       return `<div class="ticket ${cls}">
-        <div class="ticket-h"><b>${esc(o.no)}</b><span class="ticket-type">${esc(otypeShort(o.type))}</span>${o.table?`<span class="ticket-type" style="background:var(--gold)">🪑${esc(o.table)}</span>`:''}<span class="tmr" data-at="${o.createdAt}">${mmss(mins)}</span></div>
+        <div class="ticket-h"><b>${esc(o.no)}</b><span class="ticket-type">${esc(otypeShort(o.type))}${o.dlvRef?' '+esc(o.dlvRef):''}</span>${o.table?`<span class="ticket-type" style="background:var(--gold)">🪑${esc(o.table)}</span>`:''}<span class="tmr" data-at="${o.createdAt}">${mmss(mins)}</span></div>
         <div class="ticket-items">${items}</div>
         <div class="ticket-foot">
           ${o.status==='preparing'?`<button class="btn-gold" onclick="KDS.setStatus('${o.id}','ready')">✓ เสร็จ</button>`
@@ -5751,7 +5772,8 @@ const KDS = (()=>{
     const tp=otypeName(o.type);
     const where=(o.type==='dine-in'?(o.table?'โต๊ะ '+esc(o.table):'ทานที่ร้าน'):tp)+(o.guest?' · คุณ '+esc(o.guest):'');
     // ⭐ ไม่ใส่โลโก้ — ประหยัดกระดาษ · เลขออเดอร์อยู่บนสุด ตัวใหญ่สุด เห็นชัดตอนเรียกคิว
-    const head = `<div style="font-size:2.4em;font-weight:900;line-height:1.1;letter-spacing:.5px">${esc(o.no)}</div>`
+    const head = (o.dlvRef?`<div style="font-size:2.4em;font-weight:900;line-height:1.1;letter-spacing:.5px;word-break:break-all">${esc(o.dlvRef)}</div><div style="font-size:1.1em;font-weight:800">บิลร้าน ${esc(o.no)}</div>`
+                 :`<div style="font-size:2.4em;font-weight:900;line-height:1.1;letter-spacing:.5px">${esc(o.no)}</div>`)
       + `<div style="font-size:1.2em;font-weight:800;margin-top:2px">${station&&(STORE.get().settings||{}).splitSlip?ST_LBL[station]:'🍽️ ใบครัว'}${part?' (ใบ '+part+')':''}</div>`;
     return `<div class="receipt kslip"><div class="rc">${head}</div>`+
       `<div class="rc" style="font-size:1.7em;font-weight:900;margin:4px 0 2px">${where}</div>`+
@@ -8008,7 +8030,7 @@ const HISTORY = (()=>{
       </div>
       <table><thead><tr><th>บิล</th><th>เวลา</th><th>ประเภท</th><th>ชำระโดย</th><th>พนักงาน</th><th>ยอด</th><th>เวลาทำ</th><th>สถานะ</th><th></th></tr></thead><tbody>
       ${orders.length?orders.map(o=>{ try{ return `<tr>
-        <td><b>${esc(o.no)}</b>${o.table?'<br><small>โต๊ะ '+esc(o.table)+'</small>':''}</td>
+        <td><b>${esc(o.no)}</b>${o.table?'<br><small>โต๊ะ '+esc(o.table)+'</small>':''}${o.dlvRef?'<br><small>🛵 '+esc(o.dlvRef)+'</small>':''}</td>
         <td>${new Date(o.createdAt).toLocaleString('th-TH')}</td>
         <td>${esc(otypeName(o.type))}</td>
         <td>${payCell(o)}</td>
@@ -10078,7 +10100,7 @@ const SETTINGS = (()=>{
       + '</div>';
 
     $('#setPanel').innerHTML=`
-      <div class="panel-head"><h2>🔧 ตั้งค่าระบบ</h2><span style="margin-left:auto;font-size:12px;color:var(--muted)">build v12.65</span></div>
+      <div class="panel-head"><h2>🔧 ตั้งค่าระบบ</h2><span style="margin-left:auto;font-size:12px;color:var(--muted)">build v12.66</span></div>
       <div class="row2">
         <div style="background:var(--surface);padding:20px;border-radius:var(--r-card);box-shadow:var(--shadow)">
           <h3 style="margin-bottom:14px;font-size:16px">ข้อมูลร้าน</h3>
@@ -10324,7 +10346,7 @@ const SETTINGS = (()=>{
           <input type="file" id="restoreFile" accept=".json" style="display:none" onchange="SETTINGS.restore(this)">
           <button class="add-fab" style="background:var(--danger)" onclick="SETTINGS.confirmReset()">🗑️ ล้างข้อมูลทั้งหมด</button>
         </div>
-        <p style="color:var(--muted);font-size:12px;margin-top:10px">เวอร์ชัน 2.6 (build v12.65) · ข้อมูลเก็บในเครื่องนี้ (localStorage) · สำรองไฟล์ไว้สม่ำเสมอ</p>
+        <p style="color:var(--muted);font-size:12px;margin-top:10px">เวอร์ชัน 2.6 (build v12.66) · ข้อมูลเก็บในเครื่องนี้ (localStorage) · สำรองไฟล์ไว้สม่ำเสมอ</p>
       </div>`;
   }
   function save(){
@@ -10893,7 +10915,7 @@ const SPLIT = (()=>{
     const _rno=await CLOUD.nextNo('receipt');
     const tot=sel.reduce((s,x)=>s+(x.line.base+x.line.modPrice)*x.qty,0); const sh=share(tot); const st=AUTH.get();
     const order={ id:STORE.uuid(), no:(POS.getState().orderNo||'#?')+'/แยก', receiptNo:_rno, branchId:STORE.bid(),
-      type:POS.getType(), table:POS.getTable()||'',
+      type:POS.getType(), table:POS.getTable()||'', dlvRef:POS.getDref()||undefined,
       // ⭐ ต้องพก variantId ไปด้วย ไม่งั้นบิลแยกจะตัดสต็อกเป็น "แบบแรก" เสมอ
       items:sel.map(x=>({line:STORE.uuid(),productId:x.line.productId,name:x.line.name,
         variantId:x.line.variantId||null, variantName:x.line.variantName||'',
