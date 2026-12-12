@@ -3366,7 +3366,8 @@ const STORE = (()=>{
     const _ext=IMG.ready()?' · เก็บนอกพื้นที่หลักแล้ว (ไม่นับในแถบด้านบน)':'';
     out.push({k:'รูปเมนู'+_ext, b:imgs.reduce((a,p)=>a+String(p.img).length*2,0), n:imgs.length, act:'zip'});
     { const _ow=(D.orders||[]).filter(o=>!o._arch);                // ⭐ v12.64 นับเฉพาะบิลที่เซฟในเครื่องจริง
-      out.push({k:'บิลขาย (เก็บในเครื่อง)', b:sz(_ow), n:_ow.length, act:'orders'}); }
+      const _cut=keepFrom(), _old=_ow.filter(o=>(o.createdAt||0)<_cut), _ou=_old.filter(unpaidKeep).length;
+      out.push({k:'บิลขาย (เก็บในเครื่อง)'+(_old.length?' · เก่ากว่า '+keepDays()+' วัน '+_old.length+' ใบ'+(_ou?' (ค้างจ่าย '+_ou+' ใบ เก็บไว้)':''):''), b:sz(_ow), n:_ow.length, act:'orders'}); }
     out.push({k:'ความเคลื่อนไหวสต็อก', b:sz(D.stockmoves), n:(D.stockmoves||[]).length, act:'moves'});
     out.push({k:'สลิปโอนเงิน'+_ext, b:(D.orders||[]).filter(o=>!o._arch).reduce((a,o)=>a+(o.slipImg?String(o.slipImg).length*2:0),0),
               n:(D.orders||[]).filter(o=>o.slipImg&&!o._arch).length, act:'zipslip'});
@@ -3376,6 +3377,9 @@ const STORE = (()=>{
     out.push({k:'เมนู+วัตถุดิบ+อื่น ๆ', b:sz(D.products)-out[0].b+sz(D.ingredients)+sz(D.branches)+sz(D.staff)+sz(D.cashlog)+sz(D.shifts), n:0, act:''});
     return out.filter(x=>x.b>0).sort((a,b)=>b.b-a.b);
   }
+  // ⭐ v12.65 บิลที่ยังต้องเก็บในเครื่องแม้จะเก่า = ยังไม่ได้รับเงิน (เปิดโต๊ะค้าง/รอจ่าย/รอตรวจสลิป)
+  function unpaidKeep(o){ return !!o && o.status!=='void' && (o.payStatus==='open'||o.payStatus==='wait_cash'||o.payStatus==='wait_verify'||o.status==='wait_payment'
+                                     || ((o.status==='preparing'||o.status==='ready') && !isPaidOrder(o))); }
   // ⭐ v12.64 ขนาดจริงของแต่ละก้อนในพื้นที่เครื่อง (ตัวเดียวกับที่แถบด้านบนนับ)
   function storageKeys(){
     const out=[];
@@ -3389,7 +3393,7 @@ const STORE = (()=>{
     const D=DB; const cut=Date.now()-(days||30)*86400000; let freed=0, n=0;
     const len=o=>{ try{ return JSON.stringify(o).length*2; }catch(e){ return 0; } };
     if(kind==='orders'){
-      const keep=[]; (D.orders||[]).forEach(o=>{ if(o._arch || o._q || (o.createdAt||0)>=cut || o.payStatus==='open' || o.status==='preparing' || o.status==='ready'){ keep.push(o); } else { freed+=len(o); n++; } });
+      const keep=[]; (D.orders||[]).forEach(o=>{ if(o._arch || o._q || (o.createdAt||0)>=cut || unpaidKeep(o)){ keep.push(o); } else { freed+=len(o); n++; } });
       D.orders=keep;
     } else if(kind==='moves'){
       const keep=[]; (D.stockmoves||[]).forEach(o=>{ if((o.at||o.createdAt||0)>=cut){ keep.push(o); } else { freed+=len(o); n++; } });
@@ -3434,7 +3438,7 @@ const STORE = (()=>{
       const keep=arr.filter(o=>{
         if(o._arch) return true;                                        // ของที่ดึงมาดูชั่วคราว ปล่อยไว้
         if((o.createdAt||0)>=cut) return true;
-        if(o.payStatus==='open'||o.status==='preparing'||o.status==='ready') return true;
+        if(unpaidKeep(o)) return true;                                  // ⭐ v12.65 เก็บเฉพาะที่ยังไม่จ่าย (เดิมเก็บทุกบิลที่ครัวยังไม่กดเสร็จ)
         if(o._q) return true;                                           // ยังค้างคิวรอส่ง cloud
         n++; return false;
       });
@@ -10074,7 +10078,7 @@ const SETTINGS = (()=>{
       + '</div>';
 
     $('#setPanel').innerHTML=`
-      <div class="panel-head"><h2>🔧 ตั้งค่าระบบ</h2><span style="margin-left:auto;font-size:12px;color:var(--muted)">build v12.64</span></div>
+      <div class="panel-head"><h2>🔧 ตั้งค่าระบบ</h2><span style="margin-left:auto;font-size:12px;color:var(--muted)">build v12.65</span></div>
       <div class="row2">
         <div style="background:var(--surface);padding:20px;border-radius:var(--r-card);box-shadow:var(--shadow)">
           <h3 style="margin-bottom:14px;font-size:16px">ข้อมูลร้าน</h3>
@@ -10320,7 +10324,7 @@ const SETTINGS = (()=>{
           <input type="file" id="restoreFile" accept=".json" style="display:none" onchange="SETTINGS.restore(this)">
           <button class="add-fab" style="background:var(--danger)" onclick="SETTINGS.confirmReset()">🗑️ ล้างข้อมูลทั้งหมด</button>
         </div>
-        <p style="color:var(--muted);font-size:12px;margin-top:10px">เวอร์ชัน 2.6 (build v12.64) · ข้อมูลเก็บในเครื่องนี้ (localStorage) · สำรองไฟล์ไว้สม่ำเสมอ</p>
+        <p style="color:var(--muted);font-size:12px;margin-top:10px">เวอร์ชัน 2.6 (build v12.65) · ข้อมูลเก็บในเครื่องนี้ (localStorage) · สำรองไฟล์ไว้สม่ำเสมอ</p>
       </div>`;
   }
   function save(){
