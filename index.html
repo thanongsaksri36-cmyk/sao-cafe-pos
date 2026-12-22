@@ -3437,6 +3437,7 @@ const STORE = (()=>{
       // ⛔ ล้างได้ต่อเมื่อมั่นใจว่า cloud มีครบแล้วเท่านั้น
       if(typeof CLOUD==='undefined') return 0;
       if(CLOUD.getStatus()!=='online') return 0;          // ออฟไลน์ -> ห้ามแตะ
+      if(!CLOUD.isAuthed())            return 0;          // ⭐ v12.69 ยังไม่ล็อกอิน -> ห้ามแตะ
       if(CLOUD.pendingCount()>0)       return 0;          // ยังมีบิลค้างคิวรอส่ง -> ห้ามแตะ
       const cut=keepFrom(); const arr=DB.orders||[]; let n=0;
       const keep=arr.filter(o=>{
@@ -8633,11 +8634,11 @@ const BO = (()=>{
         const img=new Image();
         img.onload=()=>{
           // ย่อรูปกว้างสุด 640px + บีบอัด JPEG 0.8 เพื่อไม่ให้ localStorage เต็ม
-          const max=640; let w=img.width,h=img.height;
+          const max=420; let w=img.width,h=img.height;   // ⭐ v12.68 เล็กลง ประหยัด cloud (เดิม 640)
           if(w>max){ h=Math.round(h*max/w); w=max; }
           const cv=document.createElement('canvas'); cv.width=w; cv.height=h;
           cv.getContext('2d').drawImage(img,0,0,w,h);
-          let data; try{ data=cv.toDataURL('image/jpeg',0.8); }catch(err){ UI.toast('อ่านรูปไม่ได้','err'); return; }
+          let data; try{ data=cv.toDataURL('image/jpeg',0.72); }catch(err){ UI.toast('อ่านรูปไม่ได้','err'); return; }
           const p=STORE.find('products',id);
           if(p){ p.img=data; delete p._strip; p.updatedAt=STORE.now(); STORE.save(); CLOUD.pushItem('products',p); render(); UI.toast('อัปโหลดรูปแล้ว','ok'); }   // ⭐ ต้อง push ไม่งั้น sync รอบหน้าทับรูปหาย
         };
@@ -10100,7 +10101,7 @@ const SETTINGS = (()=>{
       + '</div>';
 
     $('#setPanel').innerHTML=`
-      <div class="panel-head"><h2>🔧 ตั้งค่าระบบ</h2><span style="margin-left:auto;font-size:12px;color:var(--muted)">build v12.67</span></div>
+      <div class="panel-head"><h2>🔧 ตั้งค่าระบบ</h2><span style="margin-left:auto;font-size:12px;color:var(--muted)">build v12.69</span></div>
       <div class="row2">
         <div style="background:var(--surface);padding:20px;border-radius:var(--r-card);box-shadow:var(--shadow)">
           <h3 style="margin-bottom:14px;font-size:16px">ข้อมูลร้าน</h3>
@@ -10346,7 +10347,7 @@ const SETTINGS = (()=>{
           <input type="file" id="restoreFile" accept=".json" style="display:none" onchange="SETTINGS.restore(this)">
           <button class="add-fab" style="background:var(--danger)" onclick="SETTINGS.confirmReset()">🗑️ ล้างข้อมูลทั้งหมด</button>
         </div>
-        <p style="color:var(--muted);font-size:12px;margin-top:10px">เวอร์ชัน 2.6 (build v12.67) · ข้อมูลเก็บในเครื่องนี้ (localStorage) · สำรองไฟล์ไว้สม่ำเสมอ</p>
+        <p style="color:var(--muted);font-size:12px;margin-top:10px">เวอร์ชัน 2.6 (build v12.69) · ข้อมูลเก็บในเครื่องนี้ (localStorage) · สำรองไฟล์ไว้สม่ำเสมอ</p>
       </div>`;
   }
   function save(){
@@ -12459,8 +12460,8 @@ const PRINT = (()=>{
    CLOUD — เชื่อมต่อ Supabase (online sync) — เริ่มต้น: ทดสอบการเชื่อมต่อ
    ============================================================ */
 const CLOUD = (()=>{
-  const URL='https://pudfdlcjbafrhesnjzgb.supabase.co';
-  const KEY='eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InB1ZGZkbGNqYmFmcmhlc25qemdiIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODA0MDM3OTAsImV4cCI6MjA5NTk3OTc5MH0.6Vm2WxO-zJmkMYNVBcdmAc_t_bOXsdTja7qdvJ7KJhI';
+  const URL='https://pos.chaijunla.cloud';   // ⭐ v12.69 ย้ายจาก Supabase cloud (โดนระงับโควตา) มา VPS ของร้าน
+  const KEY='eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoiYW5vbiIsImlzcyI6InN1cGFiYXNlIiwiaWF0IjoxNzk3OTQzOTE5LCJleHAiOjE5NTU2MjM5MTl9.11rQdHubchJ3rC-XJjuPl5EaYK2eplt7yJflD92ucxU';
   let client=null, status='off', subbed=false, authUser=null;   // off | ready | connecting | online | error
   function available(){ return typeof window!=='undefined' && window.supabase; }
   let _wired=false;
@@ -12468,7 +12469,7 @@ const CLOUD = (()=>{
       if(!_wired){ _wired=true;
         try{ window.addEventListener('online',()=>{ connect(true); });                 // เน็ตกลับมา -> เชื่อม+กวาดคิว
              window.addEventListener('offline',()=>{ status='ready'; refresh(); }); }catch(e){}
-        setInterval(()=>{ if(status==='online') flushQ(); else if(client) connect(true); },15000);  // กวาดคิว/เชื่อมใหม่ทุก 15 วิ
+        setInterval(()=>{ if(status==='online'){ flushQ(); catchUp(); } else if(client && Date.now()>=_cBack) connect(true); },15000);   // ⭐ v12.68 ถูกระงับ = พัก 5 นาที  // กวาดคิว/เชื่อมใหม่ทุก 15 วิ
         if(!window._CUSTOMER_MODE) setInterval(()=>{ pullOrdersLite(); },8000);   // ⭐ v11.5 มือถือลูกค้าไม่ดึงออเดอร์ร้าน                                                 // ตาข่ายนิรภัยออเดอร์ QR
       }
     }catch(e){ status='error'; console.error('cloud init',e); } }
@@ -12530,13 +12531,15 @@ const CLOUD = (()=>{
     try{ const {data,error}=await client.rpc('my_branch'); if(!error&&data) return data; }catch(e){}
     return null;
   }
+  let _cBack=0;   // ⭐ v12.68 เวลาที่ยอมให้ลองเชื่อมใหม่ (cloud ถูกระงับเพราะเกินโควตา)
   async function connect(silent){
     if(!client) init();
     if(!client){ status='off'; if(!silent) UI.toast('โหลด Supabase ไม่ได้ (ออฟไลน์?)','err'); refresh(); return; }
     status='connecting'; refresh();
     try{
       const {error}=await client.from('app_meta').select('id').limit(1);
-      if(error){ status='error'; if(!silent) UI.toast('เชื่อมต่อไม่ได้: '+error.message,'err'); }
+      if(error){ status='error'; if(!silent) UI.toast('เชื่อมต่อไม่ได้: '+error.message,'err');
+        if(/restrict|quota|exceed|402|payment/i.test(String(error.message||'')+' '+String(error.code||'')+' '+String(error.status||''))) _cBack=Date.now()+5*60000; }
       else { status='online'; if(!silent) UI.toast('เชื่อมต่อ Supabase สำเร็จ ✅','ok');
              if(window._CUSTOMER_MODE){ flushQ(); }                       // ⭐ v11.2 มือถือลูกค้า: ส่งออเดอร์ที่ค้างอย่างเดียว ไม่ subscribe/ไม่ดึงตารางหลังร้าน
              else { subscribeAll(); flushQ(); pullSync(); acctScope(); } }
@@ -12602,7 +12605,7 @@ const CLOUD = (()=>{
       const done=new Set(); let firstErr=null;
       const dead=[], failsBy={};
       for(const j of loadQ()){
-        if(!authUser && j.table!=='orders') continue;   // ⭐ v11.5 ยังไม่ล็อกอิน cloud: ตารางอื่นโดน RLS แน่ -> รอ ไม่นับว่าพลาด
+        if(!authUser && (j.table!=='orders'||!window._CUSTOMER_MODE)) continue;   // ⭐ v12.69 เครื่องร้านต้องล็อกอินก่อนส่งบิล (ส่งแบบไม่ล็อกอิน = server แปลงเป็นบิล QR รอชำระ ยอดหาย)   // ⭐ v11.5 ยังไม่ล็อกอิน cloud: ตารางอื่นโดน RLS แน่ -> รอ ไม่นับว่าพลาด
         try{
           // ⭐ v11.2 ในเครื่องมีของใหม่กว่าและส่งตรงสำเร็จไปแล้ว -> แถวในคิวเป็นของเก่า ห้ามส่งทับ cloud
           { const _key=TMAP[j.table]; const _loc=_key&&j.row?STORE.find(_key,j.row.id):null;
@@ -12611,7 +12614,7 @@ const CLOUD = (()=>{
           if(!r || !r.error || r.error.code==='23505') done.add(_qk(j));
           else { // ⭐ v11.2 ถูกปฏิเสธถาวร (สิทธิ์/กฎฝั่ง server) ซ้ำ ๆ -> ย้ายไปกองพัก ไม่ให้ค้างคิวตลอดกาลจนล้างพื้นที่อัตโนมัติไม่ทำงาน
             const perm=['42501','P0001','23514','22P02','PGRST204'].includes(String(r.error.code));
-            if(perm){ j.fails=(j.fails||0)+1; failsBy[_qk(j)]=j.fails; if(j.fails>=15){ dead.push(j); done.add(_qk(j)); } } }
+            if(perm){ j.fails=(j.fails||0)+1; failsBy[_qk(j)]=j.fails; if(j.fails>=15&&j.table!=='orders'){ dead.push(j); done.add(_qk(j)); } } }
           if(r && r.error && r.error.code!=='23505' && !firstErr){ firstErr={table:j.table, code:r.error.code, msg:r.error.message};
                               console.error('ส่งขึ้น cloud ไม่สำเร็จ',j.table,r.error); }
         }catch(e){ if(!firstErr) firstErr={table:j.table, code:'EXC', msg:String(e&&e.message||e)}; }
@@ -12621,6 +12624,30 @@ const CLOUD = (()=>{
       { const cur=loadQ(); cur.forEach(j=>{ const f=failsBy[_qk(j)]; if(f) j.fails=f; });
         saveQ(cur.filter(j=>!done.has(_qk(j)))); }   // ลบเฉพาะแถว (id+เวลา) ที่ส่งสำเร็จ — แถวใหม่กว่าที่เข้าคิวระหว่างส่ง ไม่ถูกลบ
     } finally { _flushing=false; }
+  }
+  // ⭐ v12.69 หลังย้าย cloud: ตรวจครั้งเดียวต่อเครื่อง ของช่วงที่ cloud โดนระงับต้องขึ้นครบ
+  const MIGK='saocafe_vps1', MIG_FROM=1797699600000;   // 20 ธ.ค. 2026 00:00 (ไทย)
+  let _migBusy=false;
+  async function catchUp(){
+    if(_migBusy||status!=='online'||!client||!authUser||window._CUSTOMER_MODE) return -1;
+    try{ if(localStorage.getItem(MIGK)==='1') return 0; }catch(e){ return -1; }
+    const a=acct(); if(!a||!a.branch) return -1;
+    _migBusy=true; let n=0;
+    try{
+      for(const [t,key] of [['orders','orders'],['shifts','shifts'],['cashlog','cashlog']]){
+        const loc=(STORE.get()[key]||[]).filter(o=>o&&o.id&&!o._seed&&!o._arch&&Math.max(o._uat||0,o.createdAt||0)>=MIG_FROM&&(a.hq===true||(o.branchId||'BR-001')===a.branch));
+        const have=new Map();
+        for(let i=0;i<loc.length;i+=80){ const r=await client.from(t).select('id,updated_at').in('id',loc.slice(i,i+80).map(o=>o.id)); if(!r||r.error||!r.data) return -1; r.data.forEach(x=>have.set(String(x.id),x.updated_at||0)); }
+        const q=new Set(loadQ().map(j=>j.table+':'+j.row.id));
+        loc.forEach(o=>{ if(q.has(t+':'+o.id)) return; const c=have.get(String(o.id)), miss=c===undefined;
+          if(!miss&&(o._strip||(o._uat||0)<=c)) return;
+          const d=Object.assign({},o); delete d._strip; const u=o._uat||o.createdAt||Date.now(); if(!o._uat) o._uat=u;
+          enqueue(t,rowOf(d,u)); n++; });
+      }
+      try{ localStorage.setItem(MIGK,'1'); }catch(e){}
+      if(n){ console.info('ส่งข้อมูลช่วงย้าย cloud เพิ่ม '+n+' รายการ'); flushQ(); }
+      return n;
+    }catch(e){ console.error('catchUp',e); return -1; } finally{ _migBusy=false; }
   }
   function pendingCount(){ return loadQ().length; }
   function queueDump(){ try{ return loadQ().map(j=>({table:j.table, id:(j.row&&j.row.id)||''})); }catch(e){ return []; } }
@@ -12638,7 +12665,7 @@ const CLOUD = (()=>{
       if(_img===null){ enqueueLater(o); return; }                                   // ยังถาม cloud ไม่ได้ -> อย่าเพิ่งส่ง (กันทับ) รอบหน้าค่อยลองใหม่
       const _d=Object.assign({},o,{slipImg:_img}); delete _d._strip; row=rowOf(_d,o._uat);
     }
-    if(status==='online'&&client){
+    if(status==='online'&&client&&(authUser||window._CUSTOMER_MODE)){   // ⭐ v12.69 เครื่องร้านไม่ล็อกอิน -> เข้าคิวรอ
       try{
         let r = authUser ? await client.from('orders').upsert(row) : await client.from('orders').insert(row);  // anon มีสิทธิ์แค่ insert
         if(r&&r.error&&noCol(r.error)&&shopCol){ shopCol=false; row=rowOf(o,o._uat); r = authUser ? await client.from('orders').upsert(row) : await client.from('orders').insert(row); }
@@ -12784,6 +12811,19 @@ const CLOUD = (()=>{
   async function pullMenuImages(onImg){
     if(!client||!_imgNeed.length) return;
     const byId={}; (STORE.get().products||[]).forEach(p=>{ byId[p.id]=p; });
+    if(typeof IntersectionObserver!=='undefined' && typeof MutationObserver!=='undefined'){   // ⭐ v12.68 โหลดรูปเฉพาะเมนูที่ลูกค้าเลื่อนมาเห็น
+      const need=new Set(_imgNeed); _imgNeed=[]; const pend=new Set(); let tmr=null;
+      const okI=v=>typeof v==='string'&&(/^data:image\/(png|jpe?g|webp);base64,[A-Za-z0-9+/=]+$/.test(v)||/^https:\/\/[^\s"'<>]+$/.test(v));
+      const go=async()=>{ tmr=null; const ids=[...pend].slice(0,20); ids.forEach(id=>{ pend.delete(id); need.delete(id); }); if(!ids.length) return;
+        try{ let q=client.from('menu_img_public').select('id,img').in('id',ids); if(shopCol) q=q.eq('shop_id',SID());
+          const r=await q; (r&&r.data||[]).forEach(x=>{ const p=byId[x.id]; if(p&&okI(x.img)){ p.img=x.img; try{ onImg&&onImg(p.id,x.img); }catch(e){} } }); }catch(e){}
+        try{ STORE.save(); }catch(e){} if(pend.size&&!tmr) tmr=setTimeout(go,50); };
+      const want=id=>{ if(!need.has(id)||pend.has(id)) return; pend.add(id); if(!tmr) tmr=setTimeout(go,250); };
+      const io=new IntersectionObserver(es=>es.forEach(e=>{ if(e.isIntersecting){ io.unobserve(e.target); want(e.target.id.slice(4)); } }),{rootMargin:'400px'});
+      const scan=()=>{ if(!need.size){ try{ mo.disconnect(); }catch(e){} return; } document.querySelectorAll('[id^="qph_"]').forEach(el=>{ if(!el._io&&need.has(el.id.slice(4))){ el._io=1; io.observe(el); } }); };
+      const mo=new MutationObserver(()=>scan()); mo.observe(document.body,{childList:true,subtree:true}); scan();
+      return;
+    }
     const ids=_imgNeed.slice(); _imgNeed=[];
     const chunks=[]; for(let i=0;i<ids.length;i+=20) chunks.push(ids.slice(i,i+20));
     const okImg=v=>typeof v==='string'&&(/^data:image\/(png|jpe?g|webp);base64,[A-Za-z0-9+/=]+$/.test(v)||/^https:\/\/[^\s"'<>]+$/.test(v));
@@ -12946,6 +12986,23 @@ const CLOUD = (()=>{
     }
   }
   let _olPull=0;
+  // ⭐ v12.68 ดึงแบบประหยัด: ขอ id+updated_at ก่อน (เล็กมาก) -> ดึง data เต็มเฉพาะแถวที่เครื่องยังไม่มี/เก่ากว่า
+  //   คืน [{data,updated_at}] เหมือน selShop เดิม · null = ดึงไม่สำเร็จ
+  async function pullChanged(table,localArr,tweak){
+    const L=await selShop(table,'id,updated_at',tweak);
+    if(!L||L.error||!L.data) return null;
+    const idx=new Map(); (localArr||[]).forEach(o=>{ if(o&&o.id!=null) idx.set(String(o.id),o); });
+    const need=L.data.filter(r=>{ const x=idx.get(String(r.id)); return !x || (x._uat||0)<(r.updated_at||0); }).map(r=>r.id);
+    const out=[];
+    for(let i=0;i<need.length;i+=80){
+      let q=client.from(table).select('data,updated_at').in('id',need.slice(i,i+80)); if(shopCol) q=q.eq('shop_id',SID());
+      const r=await q; if(!r||r.error||!r.data) return null;
+      out.push(...r.data);
+    }
+    try{ _egr.rows+=L.data.length; _egr.full+=out.length; }catch(e){}
+    return out;
+  }
+  const _egr={rows:0,full:0};
   // ดึงบิลย้อนหลังจาก cloud มาดู "ชั่วคราว" — ไม่เซฟลงเครื่อง ไม่กินพื้นที่
   let _lite=null;                                  // ⭐ v12.59 null=ยังไม่รู้ · true=มี view orders_lite · false=ยังไม่รัน SQL 26
   async function fetchArchive(fromMs,toMs){
@@ -13023,12 +13080,13 @@ const CLOUD = (()=>{
   }
   async function pullOrdersLite(){                 // ตาข่ายนิรภัย: ออเดอร์ใหม่ต้องถึงร้านใน <=8 วิ แม้ realtime ล่ม
     if(status!=='online'||!client||!authUser) return;
-    if(Date.now()-_olPull<7000) return; _olPull=Date.now();
+    const _gap=(rtErr.orders==='OK')?30000:7000;   // ⭐ v12.68 realtime ทำงาน = ตาข่ายสำรอง ไม่ต้องถี่
+    if(Date.now()-_olPull<_gap) return; _olPull=Date.now();
     try{
       const since=Date.now()-10*60000;             // มองย้อน 10 นาที (กันนาฬิกาเครื่องลูกค้าเพี้ยน)
-      const {data,error}=await selShop('orders','data,updated_at',q=>q.gte('updated_at',since));
-      if(error||!data) return;
       const D=STORE.get(), arr=D.orders||(D.orders=[]); let chg=false;
+      const data=await pullChanged('orders',arr,q=>q.gte('updated_at',since));   // ⭐ v12.68 ดึงเต็มเฉพาะบิลที่เปลี่ยนจริง
+      if(!data) return;
       data.forEach(r=>{ const o=cleanIn('orders',r.data); if(!o) return; const i=arr.findIndex(x=>x.id===o.id);
         if(i>=0){ if((arr[i]._uat||0) < (r.updated_at||0)){ o._uat=r.updated_at||0; arr[i]=o; chg=true; } }
         else { o._uat=r.updated_at||0; arr.push(o); chg=true; try{ noticeQR(o); }catch(e){} } });
@@ -13114,11 +13172,12 @@ const CLOUD = (()=>{
       };
       for(const [t,key] of ent){
         const _oFrom = (t==='orders') ? Math.max(0, STORE.keepFrom()-86400000) : 0;   // ⭐ ย้อนหลังตามช่วงเก็บ ไม่ผูกกับเวลาที่ล้าง
-        const {data,error}= _oFrom
-          ? await selShop(t,'data,updated_at',q=>q.gte('updated_at',_oFrom))   // ⭐ บิลเก่าอยู่บน cloud ไม่ต้องลากลงเครื่อง
-          : (t==='branches'&&!authUser)
-            ? await selShopSoft('branch_public','data')                        // ⭐ v11.1 ยังไม่ล็อกอิน (เครื่องใหม่ใส่รหัสสาขา) -> อ่านรายชื่อสาขาจาก view ที่ตัดข้อมูลลับแล้ว
-            : await selShop(t,'data,updated_at');
+        const _bf=(_onlyMine&&_BRSCOPE.has(key)&&/^[A-Za-z0-9-]{3,24}$/.test(_myB))   // ⭐ v12.68 เครื่องสาขา: ให้ cloud กรองสาขาให้ (ไม่ต้องดาวน์โหลดของสาขาอื่นแล้วทิ้ง)
+          ? (q=>q.or(_myB==='BR-001'?'data->>branchId.eq.BR-001,data->>branchId.is.null':'data->>branchId.eq.'+_myB)) : null;
+        const _tw=q=>{ if(_oFrom) q=q.gte('updated_at',_oFrom); if(_bf) q=_bf(q); return q; };
+        let data=null, error=null;
+        if(t==='branches'&&!authUser){ const r0=await selShopSoft('branch_public','data'); data=r0&&r0.data; error=r0&&r0.error; }   // ⭐ v11.1 ยังไม่ล็อกอิน -> view ที่ตัดข้อมูล
+        else { data=await pullChanged(t,D[key]||[],_tw); if(!data) error={message:'pull fail'}; }   // ⭐ v12.68 ดึงเฉพาะที่เปลี่ยน
         if(t in OPT){ OPT[t]=!error&&!!data; if(OPT[t]&&subbed) subTable(t); }   // ⭐ v12.0 subscribe เฉพาะเมื่อมีตารางแล้ว (ยังไม่รัน SQL 14 = ไม่ต้องวนต่อใหม่)
         if(error||!data) continue;
         const arr=D[key]||(D[key]=[]);
@@ -13147,7 +13206,7 @@ const CLOUD = (()=>{
   function getClient(){ return client; }
   function statusText(){ return ({off:'⚪ ไม่ได้เชื่อม (ออฟไลน์)',ready:'🟡 พร้อมเชื่อม — กดทดสอบ',connecting:'🟡 กำลังเชื่อม...',online:'🟢 ออนไลน์',error:'🔴 เชื่อมต่อไม่ได้'})[status]||'-'; }
   async function invokeFn(name,body){ if(!client) init(); if(!client||!client.functions) throw new Error('cloud ไม่พร้อม'); const {data,error}=await client.functions.invoke(name,{body}); if(error){ let m=error.message||'เรียกไม่สำเร็จ'; try{ const c=await error.context.json(); if(c&&c.reason) m=c.reason; }catch(e){} throw new Error(m); } return data; }
-  return {p2Check,p2Ok,acct,acctScope,branchLocked,enforceBranch,claimQR,markPrinted,sendCall,pullMenuImages,init,test,connect,pushOrder,pushItem,nextNo,flushQ,pendingCount,pushAll,pullAll,pullSync,repairSync,pullMenu,subscribeAll,getStatus,getClient,statusText,available,signIn,signOut,isAuthed,authEmail,myBranch,rtStatusText,pushMeta,pullOrdersLite,fetchArchive,orderStatus,refreshMember,archCount,ensureRange,archFrom,lastQError,queueDump,queueClearNonOrders,invokeFn,hasShopCol};
+  return {catchUp,egr:()=>Object.assign({},_egr),p2Check,p2Ok,acct,acctScope,branchLocked,enforceBranch,claimQR,markPrinted,sendCall,pullMenuImages,init,test,connect,pushOrder,pushItem,nextNo,flushQ,pendingCount,pushAll,pullAll,pullSync,repairSync,pullMenu,subscribeAll,getStatus,getClient,statusText,available,signIn,signOut,isAuthed,authEmail,myBranch,rtStatusText,pushMeta,pullOrdersLite,fetchArchive,orderStatus,refreshMember,archCount,ensureRange,archFrom,lastQError,queueDump,queueClearNonOrders,invokeFn,hasShopCol};
 })();
 
 /* ============================================================
