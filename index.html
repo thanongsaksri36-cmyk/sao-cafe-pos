@@ -7895,7 +7895,7 @@ async function needRange(period,cFrom,cTo,after){
   after();
 }
 const HISTORY = (()=>{
-  let period='today', q='', cFrom='', cTo='', pay='all';
+  let period='today', q='', cFrom='', cTo='', pay='all', lim=200;   // ⭐ v12.71 lim = จำนวนแถวที่วาดต่อครั้ง (ยอดรวม/Export ยังคิดครบทุกบิล)
   // วิธีชำระ: ไอคอน · ชื่อ · สีตัวอักษร · สีพื้น
   const PM={
     cash      :['💵','เงินสด',    '#0f6e56','#e1f5ee'],
@@ -8030,7 +8030,7 @@ const HISTORY = (()=>{
         ${Object.keys(PM).filter(k=>sum[k]).map(k=>`<div class="stat-card"><div class="lbl">${PM[k][0]} ${PM[k][1]}</div><div class="val" style="color:${PM[k][2]}">${STORE.baht(sum[k].v)}</div><div style="font-size:12px;color:var(--muted)">${sum[k].n} บิล</div></div>`).join('')}
       </div>
       <table><thead><tr><th>บิล</th><th>เวลา</th><th>ประเภท</th><th>ชำระโดย</th><th>พนักงาน</th><th>ยอด</th><th>เวลาทำ</th><th>สถานะ</th><th></th></tr></thead><tbody>
-      ${orders.length?orders.map(o=>{ try{ return `<tr>
+      ${orders.length?orders.slice(0,lim).map(o=>{ try{ return `<tr>
         <td><b>${esc(o.no)}</b>${o.table?'<br><small>โต๊ะ '+esc(o.table)+'</small>':''}${o.dlvRef?'<br><small>🛵 '+esc(o.dlvRef)+'</small>':''}</td>
         <td>${new Date(o.createdAt).toLocaleString('th-TH')}</td>
         <td>${esc(otypeName(o.type))}</td>
@@ -8044,12 +8044,13 @@ const HISTORY = (()=>{
           ${isPaidOrder(o)?`<button class="sub-tab" onclick="HISTORY.changePay('${o.id}')">💳 เปลี่ยนวิธีชำระ</button>`:''}
           ${o.status!=='void'?`<button class="sub-tab" style="color:var(--danger)" onclick="HISTORY.voidIt('${o.id}')">ยกเลิก/คืนเงิน</button>`:''}
         </td></tr>`; }catch(e){ return '<tr><td colspan="9" style="color:var(--danger)">⚠️ บิล '+esc(o&&o.no)+' แสดงไม่ได้: '+esc(e&&e.message)+'</td></tr>'; } }).join(''):'<tr><td colspan="9"><div class="empty">ไม่มีบิล</div></td></tr>'}
-      </tbody></table>`;
+      </tbody></table>${orders.length>lim?`<div style="text-align:center;padding:14px"><div style="color:var(--muted);font-size:13px;margin-bottom:8px">แสดง ${lim} จาก ${orders.length} บิล (ยอดรวมด้านบนคิดครบแล้ว)</div><button class="btn-ghost" onclick="HISTORY.more()">แสดงเพิ่มอีก 200 บิล</button></div>`:''}`;
   }
-  function setPeriod(p){ period=p; needRange(p,cFrom,cTo,render); }
-  function setPay(m){ pay=m; render(); }
+  function more(){ lim+=200; render(); }
+  function setPeriod(p){ period=p; lim=200; needRange(p,cFrom,cTo,render); }
+  function setPay(m){ pay=m; lim=200; render(); }
   function setCustom(){ const f=$('#hisFrom').value, t=$('#hisTo').value; if(f)cFrom=f; if(t)cTo=t; if(cFrom&&cTo){ if(cFrom>cTo){ const x=cFrom; cFrom=cTo; cTo=x; } period='custom'; needRange('custom',cFrom,cTo,render); } }
-  function search(v){ q=v.trim().toLowerCase(); render(); }
+  function search(v){ q=v.trim().toLowerCase(); lim=200; render(); }
   function reload(){ autoLoadCloud(render,true); }
   // ดึงบิลเก่าที่ถูกล้างออกจากเครื่อง กลับมาดูชั่วคราว (ไม่กินพื้นที่ · รีเฟรชแล้วหาย)
   function loadArchive(){
@@ -8099,7 +8100,7 @@ const HISTORY = (()=>{
       UI.toast('บิล '+o.no+': '+payLabel(from)+' → '+payLabel(m)+' แล้ว','ok');
     },'void');
   }
-  return {changePay,changePayTo,exportXlsx,exportForm,render,setPeriod,setPay,setCustom,search,loadArchive,reload,receipt,voidIt};
+  return {more,changePay,changePayTo,exportXlsx,exportForm,render,setPeriod,setPay,setCustom,search,loadArchive,reload,receipt,voidIt};
 })();
 
 /* ============================================================
@@ -10101,7 +10102,7 @@ const SETTINGS = (()=>{
       + '</div>';
 
     $('#setPanel').innerHTML=`
-      <div class="panel-head"><h2>🔧 ตั้งค่าระบบ</h2><span style="margin-left:auto;font-size:12px;color:var(--muted)">build v12.70</span></div>
+      <div class="panel-head"><h2>🔧 ตั้งค่าระบบ</h2><span style="margin-left:auto;font-size:12px;color:var(--muted)">build v12.71</span></div>
       <div class="row2">
         <div style="background:var(--surface);padding:20px;border-radius:var(--r-card);box-shadow:var(--shadow)">
           <h3 style="margin-bottom:14px;font-size:16px">ข้อมูลร้าน</h3>
@@ -10347,7 +10348,7 @@ const SETTINGS = (()=>{
           <input type="file" id="restoreFile" accept=".json" style="display:none" onchange="SETTINGS.restore(this)">
           <button class="add-fab" style="background:var(--danger)" onclick="SETTINGS.confirmReset()">🗑️ ล้างข้อมูลทั้งหมด</button>
         </div>
-        <p style="color:var(--muted);font-size:12px;margin-top:10px">เวอร์ชัน 2.6 (build v12.70) · ข้อมูลเก็บในเครื่องนี้ (localStorage) · สำรองไฟล์ไว้สม่ำเสมอ</p>
+        <p style="color:var(--muted);font-size:12px;margin-top:10px">เวอร์ชัน 2.6 (build v12.71) · ข้อมูลเก็บในเครื่องนี้ (localStorage) · สำรองไฟล์ไว้สม่ำเสมอ</p>
       </div>`;
   }
   function save(){
@@ -13122,10 +13123,18 @@ const CLOUD = (()=>{
       if(chg){ STORE.save(); rerender(); }
     }catch(e){}
   }
+  // ⭐ v12.71 มีการเปลี่ยนจาก cloud เข้ามารัว ๆ -> รวมเป็นรอบเดียว (เดิมเซฟ+วาดหน้าใหม่ทุกแถว = หน้าค้าง "Page Unresponsive")
+  let _rcT=null, _rcLast=0, _rcDur=0;
+  function remoteChanged(){
+    if(_rcT) return;
+    const wait=Math.max(60, Math.max(400,_rcDur*4)-(Date.now()-_rcLast));      // หน้าหนัก = เว้นนานขึ้น ให้จอยังกดได้
+    _rcT=setTimeout(()=>{ _rcT=null; const a=Date.now(); try{ STORE.save(); rerender(); }catch(e){ console.error('remoteChanged',e); } _rcLast=Date.now(); _rcDur=_rcLast-a; },wait);
+  }
+  window.addEventListener('pagehide',()=>{ if(_rcT){ clearTimeout(_rcT); _rcT=null; try{ STORE.save(); }catch(e){} } });
   function onRemote(table,p){
     const o=p.new&&p.new.data; if(!o) return;
     const uat=(p.new.updated_at)||Date.now();
-    if(table==='app_meta'){ const D=STORE.get(); mergeMeta(D,o); STORE.save(); rerender(); return; }
+    if(table==='app_meta'){ const D=STORE.get(); mergeMeta(D,o); remoteChanged(); return; }
     const key=TMAP[table]; if(!key) return;
     if(!cleanIn(key,o)) return;                    // ⭐ v11.1 ข้อมูลผิดรูปแบบ/อันตราย -> ไม่รับ
     const D=STORE.get(), arr=D[key]||(D[key]=[]); const i=arr.findIndex(x=>x.id===o.id);
@@ -13135,7 +13144,7 @@ const CLOUD = (()=>{
       // ลูกค้าสแกนสั่งเข้ามา -> แจ้ง Telegram (ครั้งเดียวต่อออเดอร์)
       if(key==='orders') noticeQR(o);
     }
-    STORE.save(); rerender();
+    remoteChanged();
     if(key==='orders') try{ autoPrintQR(arr.find(x=>x.id===o.id)); }catch(e){}
   }
   // ---- ดึงข้อมูลล่าสุดจาก cloud มา "ผสาน" (ไม่ลบของในเครื่อง) ตอนเชื่อมต่อ ----
