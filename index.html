@@ -10101,7 +10101,7 @@ const SETTINGS = (()=>{
       + '</div>';
 
     $('#setPanel').innerHTML=`
-      <div class="panel-head"><h2>🔧 ตั้งค่าระบบ</h2><span style="margin-left:auto;font-size:12px;color:var(--muted)">build v12.69</span></div>
+      <div class="panel-head"><h2>🔧 ตั้งค่าระบบ</h2><span style="margin-left:auto;font-size:12px;color:var(--muted)">build v12.70</span></div>
       <div class="row2">
         <div style="background:var(--surface);padding:20px;border-radius:var(--r-card);box-shadow:var(--shadow)">
           <h3 style="margin-bottom:14px;font-size:16px">ข้อมูลร้าน</h3>
@@ -10347,7 +10347,7 @@ const SETTINGS = (()=>{
           <input type="file" id="restoreFile" accept=".json" style="display:none" onchange="SETTINGS.restore(this)">
           <button class="add-fab" style="background:var(--danger)" onclick="SETTINGS.confirmReset()">🗑️ ล้างข้อมูลทั้งหมด</button>
         </div>
-        <p style="color:var(--muted);font-size:12px;margin-top:10px">เวอร์ชัน 2.6 (build v12.69) · ข้อมูลเก็บในเครื่องนี้ (localStorage) · สำรองไฟล์ไว้สม่ำเสมอ</p>
+        <p style="color:var(--muted);font-size:12px;margin-top:10px">เวอร์ชัน 2.6 (build v12.70) · ข้อมูลเก็บในเครื่องนี้ (localStorage) · สำรองไฟล์ไว้สม่ำเสมอ</p>
       </div>`;
   }
   function save(){
@@ -10827,6 +10827,7 @@ const SETTINGS = (()=>{
     r.onload=async(e)=>{ try{ const data=JSON.parse(e.target.result);
         const ok=await STORE.importRaw(data);                       // ⭐ v11.2 ผ่านตัวเซฟปกติ (รูปลง IndexedDB) — เดิมยัดทั้งก้อนลง localStorage ไฟล์ที่มีรูปเยอะจะกู้ไม่ได้
         if(!ok){ UI.toast('กู้คืนไม่สำเร็จ — พื้นที่เครื่องไม่พอ','err'); return; }
+        try{ localStorage.removeItem('saocafe_gone_at'); }catch(_e){}   // ⭐ v12.70 ไฟล์สำรองเก่าอาจมีบิลที่ลบแล้ว -> ตรวจใหม่
         UI.toast('กู้คืนสำเร็จ','ok'); setTimeout(()=>location.reload(),800); }catch(err){ UI.toast('ไฟล์ไม่ถูกต้อง','err'); } };
     r.readAsText(file);
   }
@@ -12469,7 +12470,7 @@ const CLOUD = (()=>{
       if(!_wired){ _wired=true;
         try{ window.addEventListener('online',()=>{ connect(true); });                 // เน็ตกลับมา -> เชื่อม+กวาดคิว
              window.addEventListener('offline',()=>{ status='ready'; refresh(); }); }catch(e){}
-        setInterval(()=>{ if(status==='online'){ flushQ(); catchUp(); } else if(client && Date.now()>=_cBack) connect(true); },15000);   // ⭐ v12.68 ถูกระงับ = พัก 5 นาที  // กวาดคิว/เชื่อมใหม่ทุก 15 วิ
+        setInterval(()=>{ if(status==='online'){ pullGone(); flushQ(); catchUp(); } else if(client && Date.now()>=_cBack) connect(true); },15000);   // ⭐ v12.68 ถูกระงับ = พัก 5 นาที  // กวาดคิว/เชื่อมใหม่ทุก 15 วิ
         if(!window._CUSTOMER_MODE) setInterval(()=>{ pullOrdersLite(); },8000);   // ⭐ v11.5 มือถือลูกค้าไม่ดึงออเดอร์ร้าน                                                 // ตาข่ายนิรภัยออเดอร์ QR
       }
     }catch(e){ status='error'; console.error('cloud init',e); } }
@@ -12648,6 +12649,32 @@ const CLOUD = (()=>{
       if(n){ console.info('ส่งข้อมูลช่วงย้าย cloud เพิ่ม '+n+' รายการ'); flushQ(); }
       return n;
     }catch(e){ console.error('catchUp',e); return -1; } finally{ _migBusy=false; }
+  }
+  // ⭐ v12.70 บิลที่ส่วนกลางลบถาวรแล้ว (ตาราง orders_gone) -> เอาออกจากเครื่องนี้ด้วย + ไม่รับกลับ
+  const GONEK='saocafe_gone_at'; const _gone=new Set(); let _goneBusy=false, _goneTs=0;
+  async function pullGone(force){
+    if(_goneBusy||status!=='online'||!client||!authUser||window._CUSTOMER_MODE) return -1;
+    if(!force&&Date.now()-_goneTs<300000) return 0;            // ทุก 5 นาที
+    _goneBusy=true; _goneTs=Date.now();
+    try{
+      let from=0; try{ from=+localStorage.getItem(GONEK)||0; }catch(e){}
+      const ids=new Set(); let top=from;
+      for(let p=0;p<60;p++){
+        const r=await client.from('orders_gone').select('id,at').eq('shop_id',SID()).gt('at',from).order('id',{ascending:true}).range(p*1000,p*1000+999);
+        if(!r||r.error||!r.data) return -1;                      // ดึงไม่ครบ = ไม่ลบอะไรเลย
+        r.data.forEach(x=>{ ids.add(String(x.id)); top=Math.max(top,+x.at||0); });
+        if(r.data.length<1000) break;
+      }
+      if(!ids.size) return 0;
+      ids.forEach(i=>_gone.add(i));
+      const arr=STORE.get().orders||[]; let n=0;
+      for(let i=arr.length-1;i>=0;i--) if(arr[i]&&ids.has(String(arr[i].id))){ arr.splice(i,1); n++; }   // ลบในอาเรย์เดิม (มีที่อื่นถืออยู่)
+      const q=loadQ(), q2=q.filter(j=>!(j.table==='orders'&&j.row&&ids.has(String(j.row.id)))); if(q2.length!==q.length) saveQ(q2);
+      ids.forEach(i=>_later.delete(i));
+      if(n){ STORE.save(); console.info('เอาบิลที่ลบแล้วออกจากเครื่อง '+n+' ใบ'); rerender(); }
+      try{ localStorage.setItem(GONEK,String(top)); }catch(e){}
+      return n;
+    }catch(e){ console.error('pullGone',e); return -1; } finally{ _goneBusy=false; }
   }
   function pendingCount(){ return loadQ().length; }
   function queueDump(){ try{ return loadQ().map(j=>({table:j.table, id:(j.row&&j.row.id)||''})); }catch(e){ return []; } }
@@ -12889,6 +12916,7 @@ const CLOUD = (()=>{
     if(!o||typeof o!=='object'||o.id==null) return null;
     o.id=String(o.id); if(!o.id||o.id.length>80||_badId.test(o.id)) return null;
     if(key!=='orders') return o;
+    if(_gone.has(o.id)) return null;                 // ⭐ v12.70 ลบถาวรแล้ว ไม่รับกลับ
     ['no','receiptNo','method','status','payStatus','type','channel','branchId','memberId','staffId','slipRef'].forEach(k=>{ if(o[k]!=null) o[k]=_code(o[k]); });
     ['subtotal','discount','vat','service','total','paid','change','createdAt'].forEach(k=>{ if(o[k]!=null) o[k]=_num(o[k]); });
     if(o.taxInv!=null){ const t=o.taxInv; if(t&&typeof t==='object'&&!Array.isArray(t)){ const S=(v,n)=>String(v==null||typeof v==='object'?'':v).slice(0,n); o.taxInv={name:S(t.name,200),taxid:S(t.taxid,20).replace(/\D/g,''),br:S(t.br,8).replace(/\D/g,''),addr:S(t.addr,500),at:_num(t.at),by:S(t.by,60)}; if(t.edited) o.taxInv.edited=_num(t.edited); } else delete o.taxInv; }   // ⭐ v12.53
@@ -13206,7 +13234,7 @@ const CLOUD = (()=>{
   function getClient(){ return client; }
   function statusText(){ return ({off:'⚪ ไม่ได้เชื่อม (ออฟไลน์)',ready:'🟡 พร้อมเชื่อม — กดทดสอบ',connecting:'🟡 กำลังเชื่อม...',online:'🟢 ออนไลน์',error:'🔴 เชื่อมต่อไม่ได้'})[status]||'-'; }
   async function invokeFn(name,body){ if(!client) init(); if(!client||!client.functions) throw new Error('cloud ไม่พร้อม'); const {data,error}=await client.functions.invoke(name,{body}); if(error){ let m=error.message||'เรียกไม่สำเร็จ'; try{ const c=await error.context.json(); if(c&&c.reason) m=c.reason; }catch(e){} throw new Error(m); } return data; }
-  return {catchUp,egr:()=>Object.assign({},_egr),p2Check,p2Ok,acct,acctScope,branchLocked,enforceBranch,claimQR,markPrinted,sendCall,pullMenuImages,init,test,connect,pushOrder,pushItem,nextNo,flushQ,pendingCount,pushAll,pullAll,pullSync,repairSync,pullMenu,subscribeAll,getStatus,getClient,statusText,available,signIn,signOut,isAuthed,authEmail,myBranch,rtStatusText,pushMeta,pullOrdersLite,fetchArchive,orderStatus,refreshMember,archCount,ensureRange,archFrom,lastQError,queueDump,queueClearNonOrders,invokeFn,hasShopCol};
+  return {pullGone,catchUp,egr:()=>Object.assign({},_egr),p2Check,p2Ok,acct,acctScope,branchLocked,enforceBranch,claimQR,markPrinted,sendCall,pullMenuImages,init,test,connect,pushOrder,pushItem,nextNo,flushQ,pendingCount,pushAll,pullAll,pullSync,repairSync,pullMenu,subscribeAll,getStatus,getClient,statusText,available,signIn,signOut,isAuthed,authEmail,myBranch,rtStatusText,pushMeta,pullOrdersLite,fetchArchive,orderStatus,refreshMember,archCount,ensureRange,archFrom,lastQError,queueDump,queueClearNonOrders,invokeFn,hasShopCol};
 })();
 
 /* ============================================================
